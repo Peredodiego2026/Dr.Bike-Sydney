@@ -1,5 +1,12 @@
 ﻿import { guard, sanitize, sanitizeObj, rateLimit } from './_security.js';
-import { FEE_BANDS, PENINSULA_FAR_FEE, PERIMETER_MAX_MINUTES, feeForMinutes } from './_coverage.js';
+import {
+  FEE_BANDS,
+  PENINSULA_FAR_FEE,
+  PERIMETER_MAX_MINUTES,
+  feeForMinutes,
+  OUT_OF_ZONE_RATE_PER_KM,
+  OUT_OF_ZONE_MIN_FEE,
+} from './_coverage.js';
 import { reviewStats, googleStats } from './_review-stats.js';
 
 // ── The visit fee, in the assistant's words ───────────────────────────────
@@ -527,7 +534,7 @@ ${formatSuburbFees()}
 
 WHY THE FEE VARIES (customers ask this a lot): it pays for the trip, and what a trip costs is TIME, not kilometres. Avalon Beach is about as far from the base as the CBD, but it is one road up the peninsula with no bridge and no tolls while the CBD is the Spit Bridge and city traffic - so a suburb that looks far can be the cheaper trip, and one that looks close can be the dearer one. Explain it that way if asked; it is the honest reason and customers find it fair.
 
-BEYOND ${PERIMETER_MAX_MINUTES} MINUTES (Hornsby, Western Sydney, Penrith, Campbelltown, the Sutherland Shire's far side, the Blue Mountains, the Central Coast, anywhere outside Sydney): we do NOT do same-day visits there, and there is no fixed price to quote - do not invent one. Tell them we still come by arrangement, and that they should go through the booking and choose "Ask for my price" at the last step: it costs nothing, it sends their details straight to the mechanic, and he answers personally. Never turn these customers away and never tell them we don't service them.
+BEYOND ${PERIMETER_MAX_MINUTES} MINUTES (Hornsby, Western Sydney, Penrith, Campbelltown, the Sutherland Shire's far side, the Blue Mountains, the Central Coast, anywhere outside Sydney): we do NOT do same-day visits there, and there is no fixed band price. The visit fee there is ESTIMATED at $${OUT_OF_ZONE_RATE_PER_KM.toFixed(2)} per km of road, one way, from the base to their address (never less than $${OUT_OF_ZONE_MIN_FEE}), and the mechanic confirms the final figure. You do not know how many km away anyone is, so never multiply it out yourself: tell them the rate, and that the exact estimate for their address shows on "Check my fee" or when they enter their address in the booking. Tell them we still come by arrangement, and that they should go through the booking and choose "Ask for my price" at the last step: it costs nothing, it sends their details straight to the mechanic, and he answers personally. Never turn these customers away and never tell them we don't service them.
 
 MEMBERSHIPS:
 - Basic $67/mo: 1 free minor repair (any repair under $70) + 1 free bike wash per month, 5% off extra services. The visit & diagnosis fee for their zone still applies even on the free visit.

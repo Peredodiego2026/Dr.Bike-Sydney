@@ -2210,4 +2210,19 @@ export default {
     'No se pudo guardar tu reseña. Intentá de nuevo.',
   'Too many requests. Please slow down.': 'Demasiados intentos. Esperá un momento.',
   'Read all reviews': 'Ver todas las reseñas',
+
+  // Calculadora fuera de zona ($1.70/km), 2026-12-06.
+  'Out-of-zone fee calculator': 'Calculadora de tarifa fuera de zona',
+  'Our base': 'Nuestra base',
+  'Your address': 'Tu dirección',
+  'per km': 'por km',
+  'Estimated visit & diagnosis fee': 'Visita y diagnóstico estimado',
+  'Minimum out-of-zone fee': 'Tarifa mínima fuera de zona',
+  'One way by road from our base. It is an estimate: the mechanic confirms the final price in the reply, and nothing is charged now.':
+    'Solo ida, por ruta, desde nuestra base. Es una estimación: el mecánico confirma el precio final al responderte, y ahora no se cobra nada.',
+  'Outside our same-day zone - but we still come':
+    'Fuera de nuestra zona del mismo día, pero igual vamos',
+  'Book as usual and the last step asks for a price instead of a card.':
+    'Reservá como siempre: el último paso pide un precio en vez de una tarjeta.',
+  'Estimated fee shown:': 'Tarifa estimada que me mostró:',
 };

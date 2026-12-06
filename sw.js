@@ -305,7 +305,7 @@
 // landing.html), en los dos diccionarios.
 // v177: drbikesydney.com.au/reviews - la pagina de resenas propia (form,
 // fotos, errores del servidor) y "Read all reviews", en los dos diccionarios.
-const CACHE_STATIC = 'drbike-static-v177';
+const CACHE_STATIC = 'drbike-static-v178';
 const CACHE_PAGES  = 'drbike-pages-v78';
 
 // Only URLs the pages actually request. The CSS and JS used to be listed here

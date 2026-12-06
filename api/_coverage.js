@@ -175,6 +175,33 @@ export const VALID_FEES = [...new Set([...FEE_BANDS.map((b) => b.fee), PENINSULA
   (a, b) => a - b
 );
 
+// ── Past the perimeter: a per-kilometre estimate ──────────────────────────
+//
+// Beyond 45 minutes there is no band, so until 2026-12-06 the customer saw
+// "we quote that area case by case" and no number at all. Diego, that day:
+// "calcule 1.7 dollar por kilometro recorrido y asi pueden saber cuanto les
+// saldra el fee hasta su casa".
+//
+// It is an ESTIMATE that is shown, never charged. These bookings still end
+// on "Ask for my price" with no card, and Diego confirms the figure when he
+// replies. Nothing on the payment path reads this, and it is deliberately NOT
+// in VALID_FEES: a card payment for it would be refused.
+//
+// - Kilometres are ONE WAY, base to the address ("hasta su casa"), by road:
+//   the same `km` the router already returns for the message to Diego.
+// - Never below the top band. A 46-minute address only 30 km out would
+//   otherwise come to $51, cheaper than the $60 a 40-minute one pays.
+export const OUT_OF_ZONE_RATE_PER_KM = 1.7;
+export const OUT_OF_ZONE_MIN_FEE = FEE_BANDS[FEE_BANDS.length - 1].fee;
+
+export function estimateOutOfZoneFee(km) {
+  // Number(null) is 0, so null/'' fall out at the `<= 0` with no special case.
+  const d = Number(km);
+  if (!Number.isFinite(d) || d <= 0) return null;
+  const raw = Math.round(d * OUT_OF_ZONE_RATE_PER_KM * 100) / 100;
+  return Math.max(raw, OUT_OF_ZONE_MIN_FEE);
+}
+
 // There used to be a second hand-drawn zone here: Terrey Hills, Duffys Forest,
 // Cottage Point and Ingleside at the first band's fee, because at 26 minutes
 // the two-band ladder priced them like the CBD. With the middle band back

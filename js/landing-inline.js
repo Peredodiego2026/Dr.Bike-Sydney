@@ -1532,6 +1532,23 @@ function feeCheckNotCoveredHtml(suburbText) {
   );
 }
 
+// Past the perimeter with a measured distance: the $1.70/km calculator. It is
+// built by js/app.js (window.__drbikeOzCalc) - that module is loaded on this
+// page for the booking wizard and is long ready by the time anyone clicks -
+// so the desktop and the phone draw the same card from the same server
+// figure. No km, or the module not there: the "case by case" screen as before.
+function feeCheckOutOfZoneHtml(data, suburbText) {
+  const calc = window.__drbikeOzCalc ? window.__drbikeOzCalc.html(data) : '';
+  if (!calc) return feeCheckNotCoveredHtml(suburbText);
+  return feeCheckCardHtml(
+    '<div style="font-size:17px;font-weight:800;color:var(--navy);margin:0 24px 12px 0;line-height:1.3">Outside our same-day zone - but we still come</div>'
+    + calc
+    + '<div style="font-size:13px;color:var(--gray);line-height:1.55;margin-bottom:16px">Book as usual and the last step asks for a price instead of a card.</div>'
+    + '<button class="fee-check-continue" type="button" style="width:100%;padding:13px;background:var(--blue);color:var(--white);border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">Continue - book at no cost</button>'
+    + '<button class="fee-check-again" type="button" style="width:100%;padding:12px;background:var(--surface);color:var(--navy);border:1px solid var(--border);border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">Try a different suburb</button>'
+  );
+}
+
 function feeCheckAnimateAmount(el) {
   const target = Number(el.dataset.target) || 0;
   const start = performance.now();
@@ -1560,6 +1577,7 @@ function openFeeCheckModal() {
     if (window.__drbikeI18n) window.__drbikeI18n.translateScreen(modal);
     const amount = modal.querySelector('.fee-check-amount');
     if (amount) feeCheckAnimateAmount(amount);
+    if (window.__drbikeOzCalc) window.__drbikeOzCalc.mount(modal);
     // Result/not-covered screens have no input to receive focus, which leaves
     // it outside the modal's DOM subtree - Escape stops bubbling to our
     // keydown listener below. Focus the modal itself as a fallback so Esc
@@ -1584,7 +1602,7 @@ function openFeeCheckModal() {
     // never a flash - even though the real lookup is near-instant.
     await new Promise((res) => setTimeout(res, 1400));
     if (data && data.covered) setStep(feeCheckResultHtml(data.zoneName, data.calloutFee));
-    else setStep(feeCheckNotCoveredHtml(suburb));
+    else setStep(feeCheckOutOfZoneHtml(data, suburb));
   }
 
   modal.addEventListener('click', function(e) {

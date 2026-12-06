@@ -2024,4 +2024,18 @@ export default {
   'Your review could not be saved. Please try again.': '您的评价未能保存，请重试。',
   'Too many requests. Please slow down.': '请求过多，请稍候。',
   'Read all reviews': '查看全部评价',
+
+  // Calculadora fuera de zona ($1.70/km), 2026-12-06.
+  'Out-of-zone fee calculator': '服务区外费用计算器',
+  'Our base': '我们的基地',
+  'Your address': '您的地址',
+  'per km': '每公里',
+  'Estimated visit & diagnosis fee': '预估上门检查费',
+  'Minimum out-of-zone fee': '服务区外最低收费',
+  'One way by road from our base. It is an estimate: the mechanic confirms the final price in the reply, and nothing is charged now.':
+    '按公路单程距离从我们的基地计算。此为估价：技师回复时会确认最终价格，现在不收取任何费用。',
+  'Outside our same-day zone - but we still come': '超出当日服务区，但我们仍可上门',
+  'Book as usual and the last step asks for a price instead of a card.':
+    '照常预订，最后一步会请您询价，而不是填写银行卡。',
+  'Estimated fee shown:': '显示的预估费用：',
 };
