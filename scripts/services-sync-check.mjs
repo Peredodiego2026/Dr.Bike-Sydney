@@ -202,7 +202,7 @@ function categoryCardNames(file) {
   return out;
 }
 
-const res = await fetch(`${SUPABASE_URL}/rest/v1/services?select=name,price,description`, {
+const res = await fetch(`${SUPABASE_URL}/rest/v1/services?select=name,price,description,active`, {
   headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
 });
 if (!res.ok) {
@@ -215,6 +215,8 @@ if (!Array.isArray(services) || !services.length) {
   process.exit(1);
 }
 const byName = new Map(services.map((s) => [s.name, s.price]));
+// Hidden in Admin: not bookable, and js/live-prices.js hides their cards on load.
+const hiddenNames = new Set(services.filter((s) => s.active === false).map((s) => s.name));
 const NAME_MAP = loadNameMap();
 
 // Every page that carries hand-written service cards.
@@ -328,7 +330,7 @@ const pageText = pages.map((p) => readFileSync(p, 'utf8')).join('\n');
 const unadvertised = [];
 const unpricedMissing = [];
 for (const s of services) {
-  if (advertised.has(s.name)) continue;
+  if (advertised.has(s.name) || hiddenNames.has(s.name)) continue;
   if (Number(s.price) === 0) {
     if (!pageText.includes(s.name)) unpricedMissing.push(s.name);
     continue;
@@ -367,6 +369,20 @@ if (unadvertised.length) {
   console.log('');
 }
 
+// Not a problem - a hidden service keeps its cards so that showing it again
+// needs no edit - but they are still in the HTML: a visitor whose price fetch
+// fails sees them, and so does Google in any structured-data offer.
+const hiddenShown = [...hiddenNames].filter(
+  (n) => advertised.has(n) || ldOffers.some((o) => resolve(o.name) === n)
+);
+if (hiddenShown.length) {
+  console.log('HIDDEN IN ADMIN, STILL IN THE HTML  (hidden on load by live-prices.js)');
+  console.log('Fine while it is temporary. If the service is gone for good, remove');
+  console.log('its cards and offers so Google stops listing it.\n');
+  for (const n of hiddenShown) console.log(`  - ${n}`);
+  console.log('');
+}
+
 if (unpricedMissing.length) {
   bad++;
   console.log('UNPRICED SERVICES NOT MENTIONED ANYWHERE');
@@ -383,7 +399,7 @@ if (priceDrift.length) {
     console.log(`  - ${d.file}: "${d.name}" says $${d.price}, table says $${d.live}`);
   }
   if (priceDrift.length > 12) console.log(`  ...and ${priceDrift.length - 12} more`);
-  console.log('');
+  console.log('\n  fix: npm run prices:sync\n');
 }
 
 // The JSON-LD problems are reported apart from the card ones and worded harder
@@ -405,8 +421,8 @@ if (ldDrift.length) {
     console.log(`  x ${d.file}: "${d.name}" says $${d.price}, table says $${d.live}`);
   }
   if (ldDrift.length > 12) console.log(`  ...and ${ldDrift.length - 12} more`);
-  console.log('\n  fix: regenerate the suburb pages -> npm run suburbs:generate');
-  console.log('       landing.html and index.html are hand-written: edit those by hand.\n');
+  console.log('\n  fix: npm run prices:sync - rewrites the offers on landing.html and');
+  console.log('       index.html and regenerates the suburb pages.\n');
 }
 
 if (rangeDrift.length) {
@@ -415,8 +431,8 @@ if (rangeDrift.length) {
   const r = rangeDrift[0];
   console.log(`  x says $${r.from}-$${r.to}, the headline services are $${r.lo}-$${r.hi}`);
   console.log(`      on ${rangeDrift.length} page(s)`);
-  console.log('      fix: priceRange in scripts/generate-suburb-pages.mjs is hardcoded,');
-  console.log('           unlike the offers. Update it there, then regenerate.\n');
+  console.log('      fix: npm run prices:sync - the generator derives priceRange from');
+  console.log('           the table, so regenerating the suburb pages moves it.\n');
 }
 
 if (ldUnmatched.length) {
@@ -440,7 +456,18 @@ if (ldUnmatched.length) {
 // This is also the ONLY thing that notices an edit made in Admin > Services &
 // Prices: rewording a description there detaches it from its dictionary key and
 // that card quietly falls back to English.
-const i18nMissing = missingCatalogTranslations(services, readFileSync('js/i18n.js', 'utf8'));
+// Since the 2026-09-01 split each dictionary is its own file. Composed with the
+// `  es: {` / `  zh: {` markers dictBlock() expects - the same shape as
+// tests/helpers/i18n-source.js. Reading js/i18n.js made this whole check throw.
+const i18nSrc = [
+  '',
+  '  es: {',
+  readFileSync('js/i18n-es.js', 'utf8'),
+  '  zh: {',
+  readFileSync('js/i18n-zh.js', 'utf8'),
+  '};',
+].join('\n');
+const i18nMissing = missingCatalogTranslations(services, i18nSrc);
 
 if (i18nMissing.length) {
   bad++;
@@ -452,7 +479,7 @@ if (i18nMissing.length) {
     console.log(`      "${r.text.length > 90 ? r.text.slice(0, 90) + '...' : r.text}"`);
   }
   console.log('\n  fix: add the exact English string to the Supabase catalog block at the');
-  console.log('       end of both dictionaries in js/i18n.js, then bump CACHE_STATIC in');
+  console.log('       end of js/i18n-es.js and js/i18n-zh.js, then bump CACHE_STATIC in');
   console.log('       sw.js or returning visitors keep the old dictionary.\n');
 }
 

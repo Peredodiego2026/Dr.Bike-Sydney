@@ -1,3 +1,17 @@
+// v138 (2026-10-04): la tienda de escritorio (shop.html, css/shop-desktop.css,
+// js/shop-desktop.js) y el interruptor SHOP_IS_PUBLIC. Cambian js/shop.js y
+// js/shop-ui.js, que se importan sin ?v=: los enlaces de la landing ahora van a
+// shop.html en vez de a la pantalla del celular. Y los dos diccionarios.
+// v137 (2026-10-03): js/shop-ui.js cambio en #465 - la pantalla de error de
+// la tienda gano la flecha de atras y "Ir al inicio" - y ese PR no subio este
+// numero. shop-ui.js se importa sin ?v=, asi que el unico que entrega la
+// version nueva a quien ya visito el sitio es este cache. Sin subirlo, Diego
+// podia seguir viendo la pantalla de error sin salida.
+// v136 (2026-10-02): entra la tienda de repuestos LEBYCLE, visible solo para
+// quien el servidor deja (api/shop.js). Nuevos: js/shop.js, js/shop-ui.js y
+// css/shop.css. Cambian index.html (la franja del inicio, cuatro pantallas y
+// el tab Shop oculto), js/router.js, js/app.js y los dos diccionarios, que
+// suman 38 cadenas de la tienda.
 // v128 (2026-09-26): el panel de Track se reordena. Fuera el "Dr. Bike Sydney"
 // debajo del nombre del mecanico (era el respaldo de la linea de servicios y
 // rating cuando el mecanico no tiene ninguno de los dos); ahora dice "Your
@@ -227,7 +241,71 @@
 // v134: "Photo unavailable", para una foto del chat que no se pudo firmar.
 // v135: la casilla "puede mostrar esta foto en su sitio web" de la resena, y
 // js/supabase.js manda la respuesta (photo_web_ok).
-const CACHE_STATIC = 'drbike-static-v135';
+// v153: el triage de la reserva. js/i18n-es.js y js/i18n-zh.js cambiaron (las
+// preguntas, el encabezado del panel y la copy de la foto) y
+// js/triage-questions.js es nuevo y gano despues un export (sortAnswerIds, el
+// orden en que el Admin lee las respuestas). Los tres se importan sin ?v=, asi
+// que este numero es lo unico que los entrega - y con el catalogo viejo en
+// cache ese export no existe, de ahi la guarda typeof en js/admin.js.
+// El numero se movio tres veces (v151, v152, v153) porque main llego al mismo
+// valor mientras esta rama estaba abierta, las dos veces. Dos contenidos
+// distintos bajo un mismo nombre de cache es un navegador que ya tiene el de
+// main y nunca recibe estos archivos: el bug que este numero existe para
+// evitar. Si main vuelve a alcanzarlo antes del merge, sube otra vez.
+// v154: servicios ocultos desde Admin (`active` false) y el Bike Wash.
+// js/supabase.js filtra los ocultos y se importa sin ?v=, igual que los dos
+// diccionarios, que ganaron el Bike Wash y la cuenta de ahorro con el lavado
+// a $50. Sin este numero los navegadores que ya visitaron siguen listando un
+// servicio oculto en la reserva y leyendo el ahorro viejo en es/zh.
+// v155: la lista publica de precios de repuestos (js/parts-prices.js, un modulo
+// nuevo que se importa sin ?v=) y sus textos en los dos diccionarios. Sin este
+// numero, quien ya visito el sitio no tiene el modulo y el link no abre nada.
+// v156: todo trabajo termina a las 17:00 (el Ultimate Overhaul empieza hasta la
+// 1pm) y la hora de fin estimada; cambian los dos diccionarios, que se importan
+// sin ?v=.
+// v157: la hora de fin en el seguimiento cuando el mecanico llego; cambian los
+// dos diccionarios, que se importan sin ?v=.
+// v158: la landing une "About" con los mecanicos y suma la seccion de
+// cobertura (estudio de conversion, fase 2); sus textos en los dos diccionarios.
+// v159: la visita a unos 45 minutos pasa de $55 a $60 ("Up to $60" en los dos
+// diccionarios).
+// v160: Hornsby sale de "a unos 45 minutos" (cobertura y preguntas frecuentes,
+// en los dos diccionarios): el sistema lo mide a 52 minutos y lo cotiza.
+// v161: garantia de 14 dias (franja bajo "How it works", lista del equipo y
+// chip del celular) en los dos diccionarios; "5 Star Rated" pasa a ser la
+// garantia y el cierre deja de prometer "hundreds of satisfied cyclists".
+// v162: la pantalla de resena de la app pide la resena de Google con cualquier
+// cantidad de estrellas (antes solo con 5); textos nuevos en los dos diccionarios.
+// v163: "Next available" bajo el boton de reservar (las dos paginas), con
+// sus tres textos en los dos diccionarios.
+// v164: fuera "Verified Mechanic", "Background Checked", "Fully Insured",
+// "Qualified/Certified" y las cifras de flotas (Diego: no son ciertas); entran
+// los 10 anos de experiencia, en los dos diccionarios.
+// v165: la portada del telefono nueva (barra de datos, Diego, la IA, el
+// suburbio, "Good to know", hablar con Dr. Bike); sus textos en los dos
+// diccionarios.
+// v166: los tramos de flota pasan a 1-3/4-8/9-15/16+ y
+// "Custom rates for 5+ bikes" a "from 4 bikes", en los dos diccionarios.
+// v167: la visita se cobra aparte del servicio: "All prices include a visit &
+// diagnosis fee" pasa a "Plus a visit & diagnosis fee", en los dos diccionarios.
+// v168: Trails HQ (Hamilton Island) en "Who Comes to Your Home" y en "Our
+// story" del celular, en los dos diccionarios.
+// v169: fuera "Qualified & background-checked" de la tarjeta del mecanico (no
+// es cierto) y de los dos diccionarios.
+// v170: "within 2 business hours" -> "within one business day" en el
+// formulario de flotas (landing) y su mensaje de gracias, en los dos diccionarios.
+// v171: fuera "van" de lo que ve el cliente (el vehiculo es una Musso):
+// "Fully Equipped Workshop", FAQ de repuestos, pista de la foto y
+// "Mechanic" en el seguimiento, en los dos diccionarios.
+// v172: js/i18n.js junta los espacios antes de buscar en el diccionario: 8
+// frases de index.html partidas en dos lineas salian en ingles en es y zh.
+// v173: la visita pasa a tres tramos ($35 hasta 20 min, $45 de 20 a 35, $60 de
+// 35 a 45): filas nuevas en 'Areas We Cover', en los dos diccionarios.
+// v175: "Photos of our work" (el carrusel de fotos de Diego en la portada de
+// landing.html), en los dos diccionarios.
+// v177: drbikesydney.com.au/reviews - la pagina de resenas propia (form,
+// fotos, errores del servidor) y "Read all reviews", en los dos diccionarios.
+const CACHE_STATIC = 'drbike-static-v177';
 const CACHE_PAGES  = 'drbike-pages-v78';
 
 // Only URLs the pages actually request. The CSS and JS used to be listed here

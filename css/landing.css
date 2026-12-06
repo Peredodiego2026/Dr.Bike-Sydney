@@ -110,8 +110,12 @@ section[id] {
   font-family: inherit;
   cursor: pointer;
 }
+/* Every entry in the menu turns blue on hover and keyboard focus, the same
+   way. The Services <button> and the <a> links share this rule. */
 .nav-links a:hover,
-.nav-links button:hover {
+.nav-links a:focus-visible,
+.nav-links button:hover,
+.nav-links button:focus-visible {
   color: var(--blue-text);
 }
 .nav-lang-btn {
@@ -149,71 +153,6 @@ section[id] {
 }
 .nav-book:hover {
   background: var(--blue-dark);
-}
-
-/* ── Trust bar (marquee) ──────────────────────────────────────────────────── */
-/* Replaced a static, wrap-if-needed row of badges (2026-09-10) - see the HTML
-   comment above #trust-badges in landing.html for the full history. The two
-   .trust-marquee__seq spans in the markup are identical copies of the same
-   sequence; animating the track exactly -50% moves the first copy fully out
-   of view at the same instant the second copy reaches the start position, so
-   the loop has no visible seam. */
-.trust-marquee {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  padding: 10px 0;
-  overflow: hidden;
-}
-.trust-marquee__track {
-  display: flex;
-  width: max-content;
-  animation: trust-marquee-scroll 32s linear infinite;
-}
-.trust-marquee:hover .trust-marquee__track {
-  animation-play-state: paused;
-}
-@keyframes trust-marquee-scroll {
-  to {
-    transform: translateX(-50%);
-  }
-}
-.trust-marquee__seq {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 0 10px;
-}
-.trust-badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--navy);
-  background: var(--white);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.trust-marquee__slogan {
-  font-family: 'Outfit', 'Inter', sans-serif;
-  font-size: 16px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--blue);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .trust-marquee__track {
-    animation: none;
-  }
-  .trust-marquee {
-    overflow-x: auto;
-  }
 }
 
 /* ── Hero ─────────────────────────────────────────────────────────────────── */
@@ -306,6 +245,31 @@ section[id] {
   overflow: hidden;
   min-height: 300px;
 }
+/* The newsletter block's background: Diego's trail photo (IMG_0918) faded
+   into the section's own navy-to-blue gradient, which stays inline on the
+   <section>. The photo sits between that gradient and the text.
+   opacity and brightness together set the text's contrast. Measured
+   2026-11-10 at 1280px, at the worst pixel behind each line: the paragraph is
+   5.3:1 and "No spam" 4.7:1. At opacity 0.3 without the brightness the
+   paragraph fell to 3.1:1, over the sand and rocks. Measure again before
+   raising either. */
+.nl-section {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.nl-section__photo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% 50%;
+  opacity: 0.3;
+  filter: brightness(0.65);
+  pointer-events: none;
+}
 .hero-image-text {
   color: var(--white);
   font-weight: 700;
@@ -325,6 +289,73 @@ section[id] {
   }
   .hero-image {
     min-height: 200px;
+  }
+}
+/* The first screen has to be one screen. On Diego's laptop (1920x1080 at 150%
+   Windows scaling = a 1280x635 page) the hero ran 51px past the bottom and cut
+   the stats row in half (3-nov). Most of it was the third button wrapping to a
+   row of its own; slightly narrower buttons keep all three on one line. The
+   base values come from css/home.css, which the phone home screen shares - so
+   they are overridden here, for the landing only, instead of changed there.
+   And it fills that screen (Diego, 4-nov): the services heading used to peek
+   in under the navy, so the first screen ended in a cut. min-height only
+   grows it - a hero taller than the screen still pushes the services down.
+   Then the type and the photo grow, so the navy is filled instead of empty
+   (Diego, same day). The type rides on vh and is sized for the longest
+   language (es) at 635px tall. The heading does not: it is held to two lines
+   by the column's width (552px at most, vw/2 - 48px below 1200px), and the
+   Spanish one goes to four lines, not three, the moment it is let past 44px. */
+@media (min-width: 901px) {
+  body[data-surface='landing'] .hero {
+    padding-top: clamp(16px, 3vh, 48px);
+    min-height: calc(100vh - var(--navbar-h));
+    min-height: calc(100svh - var(--navbar-h));
+    /* Read by the hero lines that carry an inline style (landing.html). */
+    --hero-slogan: clamp(18px, 2.9vh, 22px);
+    --hero-line: clamp(15px, 2.4vh, 18px);
+  }
+  body[data-surface='landing'] .hero .container {
+    padding-top: 0;
+    padding-bottom: clamp(16px, 3vh, 48px);
+    align-items: center;
+    gap: 48px;
+  }
+  body[data-surface='landing'] .hero-badge {
+    margin-bottom: 12px;
+    font-size: clamp(13px, 2.1vh, 15px);
+  }
+  body[data-surface='landing'] .hero-h1 {
+    font-size: clamp(2rem, min(6.9vh, 3.9vw - 4px), 2.75rem);
+    text-wrap: balance;
+  }
+  body[data-surface='landing'] .hero-p {
+    font-size: clamp(18px, 2.8vh, 21px);
+    text-wrap: balance;
+  }
+  body[data-surface='landing'] .hero-btns {
+    margin-top: clamp(18px, 2.8vh, 28px);
+    gap: 10px;
+  }
+  body[data-surface='landing'] .hero-btns > button {
+    /* 17px and 22px are the most the Spanish pair takes on one row. */
+    font-size: clamp(16px, 2.55vh, 17px);
+    padding: clamp(12px, 2vh, 16px) clamp(18px, 2.8vh, 22px);
+    /* .btn-white is pinned at 48px in home.css; the row's stretch keeps the
+       two buttons one height once the padding grows. */
+    height: auto;
+  }
+  body[data-surface='landing'] .hero-stats {
+    margin-top: clamp(18px, 2.8vh, 28px);
+    padding-top: clamp(14px, 2.2vh, 20px);
+    /* One row in Spanish too: "Garantía de 14 Días" wrapped at 28px. For the
+       same reason the three stay at home.css's 13px: at 14px the Spanish row
+       no longer fits 552px. */
+    gap: 20px;
+  }
+  /* 4:3 instead of 16:9: the panel is as wide as before and a third taller,
+     so the first screen is filled (Diego, 4-nov). */
+  body[data-surface='landing'] .hero-image {
+    aspect-ratio: 4/3;
   }
 }
 
@@ -504,6 +535,111 @@ section[id] {
   display: flex;
   align-items: flex-end;
   padding: 24px;
+}
+
+/* ── Who comes to your home: About + Mechanics, one block (2026-11-03) ────── */
+/* The left column is the old About section, set on the mechanics' navy. The
+   ids are what outrank css/home.css, which styles these same classes for the
+   phone under [data-screen='home'] - a wrapper the landing carries too. */
+.who-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 48px;
+  align-items: center;
+}
+#mechanics .about-p {
+  color: var(--gray-lt);
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 10px 0 0;
+}
+#mechanics .check-list {
+  margin-top: 18px;
+}
+#mechanics .check-item {
+  color: var(--white);
+  font-size: 15px;
+}
+#mechanics .about-sig {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top-color: rgba(255, 255, 255, 0.15);
+  color: var(--white);
+}
+#mechanics .about-sig span {
+  color: var(--gray-lt);
+  font-size: 15px;
+}
+/* More than one profile fans the back cards out sideways: clip them at the
+   column rather than over the text. Only x - the float and its shadow need
+   the vertical room. */
+#mech-carousel-wrap {
+  overflow-x: clip;
+}
+/* #about is no longer a section, so section[id] above does not reach it. */
+#about {
+  scroll-margin-top: var(--navbar-h);
+}
+
+/* ── Coverage (2026-11-03) ────────────────────────────────────────────────── */
+/* A list, not cards: four rows read top to bottom as "closer, cheaper". */
+.coverage-grid {
+  display: grid;
+  grid-template-columns: 5fr 7fr;
+  gap: 48px;
+  align-items: center;
+}
+.coverage-lead {
+  color: var(--gray);
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 12px 0 20px;
+}
+.coverage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.coverage-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.coverage-list strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy);
+}
+.coverage-list span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--gray);
+}
+.coverage-list b {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--navy);
+  white-space: nowrap;
+}
+.coverage-list b[data-fee='quote'] {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gray);
+}
+
+@media (max-width: 900px) {
+  .who-grid,
+  .coverage-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
 }
 
 /* ── Reviews ──────────────────────────────────────────────────────────────── */
@@ -822,8 +958,9 @@ input:-webkit-autofill:focus {
    action bar at the bottom. Here they were rendered inline inside a ~9000px
    marketing document, which is what produced four separate reports:
    the action bar floated over the service cards and the quote, the newsletter
-   section (it lives outside [data-screen="home"], so hiding "home" does not
-   hide it) stayed visible above the wizard, and picking a time never brought
+   section (it lived outside [data-screen="home"], after the footer, so hiding
+   "home" did not hide it; moved inside <main> on 2026-11-10) stayed visible
+   above the wizard, and picking a time never brought
    the button into view. Mounting the screens as a real overlay fixes all four.
 
    Gated twice on purpose: this stylesheet is only loaded by landing.html, AND
@@ -1017,10 +1154,13 @@ html.drbike-wizard-open #faqbot-win {
      here is the value the cards already used as its maximum, so a tall screen
      is unchanged and a laptop tightens instead of overflowing. */
   body[data-surface='landing'] #memberships .plan-card {
-    padding: clamp(14px, 2vh, 22px) clamp(14px, 1.4vw, 20px);
+    padding: clamp(12px, 1.8vh, 22px) clamp(14px, 1.4vw, 20px);
+  }
+  body[data-surface='landing'] #memberships .plan-card h3 {
+    line-height: 1.2;
   }
   body[data-surface='landing'] #memberships .plan-price {
-    margin: clamp(4px, 0.8vh, 8px) 0 clamp(6px, 1.2vh, 12px);
+    margin: clamp(2px, 0.6vh, 8px) 0 clamp(4px, 1vh, 12px);
   }
   body[data-surface='landing'] #memberships .plan-price .amount {
     font-size: clamp(1.45rem, 2.6vh, 1.9rem);
@@ -1028,9 +1168,111 @@ html.drbike-wizard-open #faqbot-win {
   body[data-surface='landing'] #memberships .plan-card ul {
     gap: clamp(3px, 0.6vh, 6px);
     font-size: clamp(12px, 1.5vh, 13px);
+    line-height: 1.35;
   }
   body[data-surface='landing'] #memberships .plan-card .lp-get-started {
-    margin-top: clamp(8px, 1.6vh, 16px) !important;
+    margin-top: clamp(6px, 1vh, 16px) !important;
     padding: clamp(7px, 1.1vh, 10px) !important;
+  }
+  body[data-surface='landing'] #memberships .plan-card .lp-learn-more {
+    margin-top: 2px !important;
+    padding: 2px !important;
+    line-height: 1.2;
+  }
+
+  /* The six prices on the page (3-nov). With the modal's tall card the block
+     measured 906px against the 571 left under the navbar on Diego's laptop, so
+     the second row was always below the fold. Here the icon, name and price
+     share one row and the card drops to ~145px. Scoped to #services: the cards
+     in the All Services modal keep their own shape. */
+  body[data-surface='landing'] #services .section-center {
+    max-width: 760px;
+    margin-bottom: 20px;
+  }
+  body[data-surface='landing'] #services .section-sub {
+    font-size: 15px;
+    margin: 4px auto 0;
+    max-width: none;
+  }
+  body[data-surface='landing'] #services .btn-outline-blue {
+    margin-top: 0;
+    padding: 9px 28px;
+  }
+  body[data-surface='landing'] #services .svc-grid {
+    gap: 12px;
+  }
+  body[data-surface='landing'] #services .svc-card {
+    display: grid;
+    grid-template-columns: 32px 1fr auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 6px;
+    padding: 14px 16px;
+  }
+  body[data-surface='landing'] #services .svc-icon {
+    width: 32px;
+    height: 32px;
+    margin: 0;
+  }
+  body[data-surface='landing'] #services .svc-desc,
+  body[data-surface='landing'] #services .svc-btn {
+    grid-column: 1 / -1;
+  }
+  body[data-surface='landing'] #services .svc-desc {
+    line-height: 1.45;
+  }
+  body[data-surface='landing'] #services .svc-btn {
+    margin-top: 2px;
+    padding: 8px 0;
+  }
+
+  /* The reviews carousel, same complaint (2-nov): "al 60% se ve perfecto, asi
+     se tiene que ver pero al 100%". js/reviews-carousel.js sizes it for the
+     phone, where Diego signed it off as it is - so the desktop sizes live here,
+     scoped to the landing, and index.html never sees them. A wider, shorter
+     card is what lets the longest review (Quentin's) fit a laptop screen.
+     !important only where the card markup sets the value inline. */
+  body[data-surface='landing'] #reviews .section-center {
+    margin-bottom: 0;
+  }
+  body[data-surface='landing'] #reviews .section-sub {
+    font-size: 15px;
+    margin: 4px auto 12px;
+  }
+  body[data-surface='landing'] #reviews #reviews-grid:empty {
+    display: none;
+  }
+  body[data-surface='landing'] .rv-viewport {
+    height: 320px;
+  }
+  body[data-surface='landing'] .rv-orb {
+    width: 310px;
+  }
+  body[data-surface='landing'] .rv-track > .review-card {
+    width: 440px;
+    padding: 14px 18px;
+    gap: 6px;
+  }
+  body[data-surface='landing'] .rv-track > .review-card > div {
+    margin-bottom: 0 !important;
+  }
+  body[data-surface='landing'] .rv-track > .review-card > div:first-child > div:first-child {
+    width: 34px !important;
+    height: 34px !important;
+    font-size: 13px !important;
+  }
+  body[data-surface='landing'] .rv-track > .review-card > div:first-child > div:last-child {
+    font-size: 14px !important;
+  }
+  body[data-surface='landing'] .rv-track > .review-card > div[aria-label] {
+    font-size: 13px !important;
+  }
+  body[data-surface='landing'] .rv-track > .review-card p {
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+  }
+  body[data-surface='landing'] .rv-track > .review-card img {
+    height: 120px !important;
+    margin-top: 2px !important;
   }
 }

@@ -21,7 +21,7 @@
 // months.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { IGNORED_DIRS } from './lib/ignored-dirs.mjs';
+import { IGNORED_DIRS, isNestedCheckout } from './lib/ignored-dirs.mjs';
 
 // ── what counts as a colour ────────────────────────────────────────────────
 // 3, 4, 6 or 8 hex digits. Not 5 or 7: those are only ever HTML entities
@@ -58,12 +58,16 @@ const DARK_THEMED = /^(admin\.html|mechanic\.html|css\/admin\.css|css\/mechanic\
 // Budgets: the count each file has today. Lower them as you convert; the
 // script tells you the new number when you do.
 const BUDGET = {
-  'index.html': 8,
+  'index.html': 6,
   // 3.2: the 15 inline <script> blocks this file used to carry moved to
   // js/landing-inline.js, and took most of the hand-written hex with them -
   // budget for that file is set the same placeholder-run way, see below.
-  'landing.html': 11,
+  'landing.html': 10,
   'track.html': 2,
+  // drbikesydney.com.au/reviews (2026-11-20): born on tokens, kept at zero.
+  'reviews.html': 0,
+  'js/reviews-page.js': 0,
+  'api/_site-reviews.js': 0,
   'admin.html': 7,
   'mechanic.html': 8,
   'css/variables.css': 0,
@@ -89,10 +93,14 @@ const BUDGET = {
   // send-cron.js and auth.js were outside the budget until 2026-08-09, which is
   // how auth.js kept 3 occurrences of the retired blue while everything else
   // was cleaned.
-  'api/send-email.js': 223,
+  'api/send-email.js': 197,
   'api/send-invoice.js': 107,
-  'api/send-cron.js': 49,
-  'api/auth.js': 39,
+  // 49 -> 10 and 39 -> 31 on 2026-11-01: the emails these two send straight to
+  // Resend now share api/_email-frame.js, whose 7 constants are the palette
+  // they used to each write out by hand.
+  'api/send-cron.js': 10,
+  'api/auth.js': 31,
+  'api/_email-frame.js': 7,
   // These 7 were outside the ratchet entirely until 2026-08-16 (docs/PENDIENTES.md
   // 19.3) - not urgent, nothing here is broken, but it is exactly how #1848C8
   // got into 74 files before 2026-08-09: one unwatched line at a time. terms.html,
@@ -101,7 +109,6 @@ const BUDGET = {
   // a raw grep of the file: this script does not count a custom property's own
   // definition as a "use" of hand-written colour.
   'business.html': 41,
-  'bike-check.html': 40,
   'cycling-map.html': 32,
   'terms.html': 16,
   'privacy.html': 13,
@@ -119,21 +126,22 @@ const BUDGET = {
 // So they share ONE budget. It exists because they were outside the check
 // entirely until 2026-08-09, and #1848C8 had reached all 60 of them.
 //
-// The 5 blog posts got es/zh translations too (4.2, scripts/translate-blog-posts.mjs)
+// The 5 blog posts got es/zh translations too (4.2; since 2026-11-05 all 18 blog
+// pages, index included, are written by scripts/build-blog.mjs and hold no hex)
 // - three copies each now, same as the suburb pages, so they read the same way:
 // root name, es/blog/<name>, zh/blog/<name>. Before this the loop only ever
 // looked at the root blog/ folder, because es/blog and zh/blog did not exist
 // yet - it would have silently kept ignoring the new translations otherwise.
 //
-// business.html and bike-check.html got es/zh translations too (4.1,
+// business.html got es/zh translations too (4.1,
 // scripts/translate-static-pages.mjs), which live in the same es/ and zh/
 // directories as the suburb pages and would otherwise be swept in here by
-// name alone. Their root English file is NOT one of the "three copies":
+// name alone. Its root English file is NOT one of the "three copies":
 // it is the hand-authored source those two translations are generated FROM,
 // already tracked in its own BUDGET entry above - counting it here too would
 // budget the same file in two places at once.
-const GENERATED_BUDGET = 1479;
-const INDIVIDUALLY_BUDGETED_ROOT = new Set(['business.html', 'bike-check.html']);
+const GENERATED_BUDGET = 712;
+const INDIVIDUALLY_BUDGETED_ROOT = new Set(['business.html']);
 
 function generatedPages() {
   const suburbs = readdirSync('es').filter(f => f.endsWith('.html'));
@@ -253,7 +261,9 @@ function sweep(dir, acc = []) {
   for (const name of readdirSync(dir)) {
     if (SWEEP_SKIP_DIR.has(name)) continue;
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) sweep(p, acc);
+    if (statSync(p).isDirectory()) {
+      if (!isNestedCheckout(p)) sweep(p, acc);
+    }
     else if (/\.(html|css|js|mjs|json)$/.test(name)) acc.push(p.replace(/\\/g, '/').replace(/^\.\//, ''));
   }
   return acc;

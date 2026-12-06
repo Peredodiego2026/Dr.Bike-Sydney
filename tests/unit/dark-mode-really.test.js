@@ -192,7 +192,9 @@ describe('the team section is not empty on day one', () => {
   // the instant he cancelled his test booking.
   it('it starts from the mechanics, not from completed jobs', () => {
     const fn = auth.slice(auth.indexOf('async function handlePublicMechanics'));
-    const contactsAt = fn.indexOf('escalation_contacts');
+    // fetchContactsWithBio is the escalation_contacts read (5-nov: it retries
+    // without bio_es / bio_zh while that migration has not been run).
+    const contactsAt = fn.indexOf('fetchContactsWithBio(');
     const bookingsAt = fn.indexOf('status=eq.completed');
     expect(contactsAt).toBeGreaterThan(-1);
     expect(contactsAt).toBeLessThan(bookingsAt);
@@ -203,10 +205,13 @@ describe('the team section is not empty on day one', () => {
     expect(fn.slice(0, 2000)).not.toMatch(/if \(!mechIds\.length\) return res\.status\(200\)\.json\(\[\]\);/);
   });
 
-  // "0 services completed" is worse than saying nothing.
+  // "0 services completed" is worse than saying nothing. The fallback it had,
+  // "Qualified & background-checked", was not true (Diego, 3-nov): with no jobs
+  // the card shows the mechanic's own bio, or nothing.
   it('the card does not boast a zero', () => {
     expect(inline).toMatch(/m\.jobs_completed > 0 \?/);
-    expect(inline).toMatch(/Qualified &amp; background-checked/);
+    expect(inline).not.toMatch(/Qualified &amp; background-checked/);
+    expect(inline).toMatch(/\$\{m\.bio \? `<div[^`]*\$\{escapeMechHtml\(m\.bio\)\}/);
   });
 });
 
@@ -229,7 +234,7 @@ describe('the plans fit, and the gift card mark is not clipped', () => {
   });
 
   it('and the cards tighten on a short screen instead of overflowing', () => {
-    expect(landingCss).toMatch(/#memberships \.plan-card \{\s*\r?\n?\s*padding: clamp\(14px, 2vh, 22px\)/s);
+    expect(landingCss).toMatch(/#memberships \.plan-card \{\s*\r?\n?\s*padding: clamp\(12px, 1\.8vh, 22px\)/s);
     expect(landingCss).toMatch(/#memberships \.plan-card ul \{[^}]*font-size: clamp\(12px, 1\.5vh, 13px\)/s);
   });
 

@@ -131,6 +131,11 @@ export default {
   'No times available': '没有可用时间',
   Back: '返回',
   '- unavailable': '- 不可用',
+  // Long jobs end by 5pm: their last start is 3pm (Diego, 25-oct-2026).
+  '- latest start LASTSTART': '- 最晚开始时间 LASTSTART',
+  'Estimated finish': '预计完成',
+  'The latest start for this service is LASTSTART, due to the complexity of the job.':
+    '由于工作较复杂，此服务的最晚开始时间为 LASTSTART。',
   'No times available that day - try another date.': '当天没有可用时间 - 请尝试其他日期。',
   'Could not load times': '无法加载时间',
   'Could not check availability. Try again.': '无法查看可用性，请重试。',
@@ -331,11 +336,11 @@ export default {
   'Your Address': '您的地址',
   'Where should we come?': '我们应该前往哪里？',
   'Your mechanic will come to this address': '您的技工将前往此地址',
-  "Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, Hornsby, the CBD, Inner West and Eastern Suburbs. Further out, like Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.":
-    '当日上门服务覆盖距离我们 Northern Beaches 基地约 45 分钟车程内的所有地区：Northern Beaches、North Shore、Hornsby、CBD、Inner West 和 Eastern Suburbs。更远的地区，如 Western Sydney、Sutherland Shire 或 Blue Mountains，我们仍会前往，但需另行安排，非当日服务。预订时输入您的地址，我们会告知您属于哪一种。',
+  "Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.":
+    '当日上门服务覆盖距离我们 Northern Beaches 基地约 45 分钟车程内的所有地区：Northern Beaches、North Shore、CBD、Inner West 和 Eastern Suburbs。更远的地区，如 Hornsby、Western Sydney、Sutherland Shire 或 Blue Mountains，我们仍会前往，但需另行安排，非当日服务。预订时输入您的地址，我们会告知您属于哪一种。',
   'Why is the visit & diagnosis fee different for my suburb?': '为什么不同区域的上门检查费不一样？',
-  "Because it pays for the trip, and what a trip really costs is time, not kilometres. From our Northern Beaches base the CBD is about 40 minutes across the Spit Bridge, while Hornsby is further away on the map but only 30 minutes up the motorway — so the CBD costs a little more. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.":
-    '因为它支付的是行程，而行程的真正成本是时间，不是公里数。从我们 Northern Beaches 的基地出发，CBD 需要约 40 分钟穿过 Spit Bridge，而 Hornsby 在地图上更远，走高速却只需 30 分钟——所以 CBD 稍贵一些。我们根据到您地址的实际驾驶时间计算费用，因此是精确的，而非统一定价。',
+  "Because it pays for the trip, and what a trip really costs is time, not kilometres. From our Northern Beaches base the CBD and Avalon Beach are about the same distance away, but Avalon is one road up the peninsula while the CBD means the Spit Bridge and city traffic — so the CBD costs more. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.":
+    '因为它支付的是行程，而行程的真正成本是时间，不是公里数。从我们 Northern Beaches 的基地出发，CBD 和 Avalon Beach 的距离差不多，但去 Avalon 只需沿半岛一路直行，而去 CBD 要经过 Spit Bridge 和市区交通——所以 CBD 更贵一些。我们根据到您地址的实际驾驶时间计算费用，因此是精确的，而非统一定价。',
   'We quote that area case by case': '该地区我们逐例报价',
   'Continue - book at no cost': '继续 — 免费预订',
   "It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally.":
@@ -395,11 +400,11 @@ export default {
   'Sent from your website - this address is outside the same-day zone.':
     '通过您的网站发送 — 此地址不在当日服务范围内。',
   'Continue anyway': '仍然继续',
-  "The visit & diagnosis fee (from $25, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.":
-    '上门检查费（从$25起，视郊区而定）包含技工的车费。悉尼大部分地区均可提供服务。',
+  "The visit & diagnosis fee (from $35, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.":
+    '上门检查费（从$35起，视郊区而定）包含技工的车费。悉尼大部分地区均可提供服务。',
   'Continue to Summary': '继续查看摘要',
   // Service Summary / Quote
-  'Sunday & public holiday rate': '周日及公共假期费率',
+  'Public holiday rate': '公共假期费率',
   'Your Quote': '您的报价',
   Location: '位置',
   "What we'll check": '我们将检查的项目',
@@ -409,7 +414,6 @@ export default {
   "We'll confirm the visit & diagnosis fee for your address when we reply.":
     '我们回复时会确认您所在地址的上门检查费。',
   'Promo discount': '优惠折扣',
-  'Qualified & background-checked': '持证并通过背景审查',
   ETA: '预计到达',
   'by road': '实际路线',
   'straight line': '直线距离',
@@ -494,8 +498,9 @@ export default {
   'Standard Service': '标准服务',
   'Standard+ Service': '标准+服务',
   Repairs: '维修',
-  'From $17': '起价 $17',
-  'From $80': '起价 $80',
+  'From $12': '起价 $12',
+  'From $55': '起价 $55',
+  'From $90': '起价 $90',
   From: '起价',
   'E-Bike Service': '电动车服务',
   'Bike Assembly': '自行车组装',
@@ -521,15 +526,29 @@ export default {
   'Passion for Bikes, Commitment to Service': '热爱自行车，专注服务',
   'Dr. Bike Sydney was founded with a simple mission: to provide professional, convenient, and reliable bike servicing to cyclists across Sydney.':
     'Dr. Bike Sydney 的创立使命很简单：为悉尼各地的骑行者提供专业、便捷、可靠的自行车服务。',
-  'Certified & experienced mechanic': '持证且经验丰富的技工',
+  '10 years of experience as a mechanic': '10年技师经验',
+  'Lead mechanic who set up the Bosch e-bike rental fleet at Trails HQ, Hamilton Island':
+    '曾任汉密尔顿岛 Trails HQ 首席技师，组建其 Bosch 电动自行车租赁车队',
   'Fully equipped mobile workshop': '配备齐全的移动车间',
   'Premium tools and quality parts': '优质工具和高品质零件',
-  'Satisfaction guaranteed': '满意保证',
+  '14-day workmanship guarantee': '14天工艺保修',
+  "If something we fixed isn't right within 14 days of your service, we come back and fix it free. Damage from repeated off-road riding after the service isn't covered.":
+    '服务后14天内，如果我们修过的地方出现问题，我们会免费上门修好。服务后多次越野骑行造成的损坏不在保修范围内。',
+  'Read the terms': '查看条款',
   'Founder & Head Mechanic': '创始人兼首席技工',
   'Happy Customers': '满意客户',
   'Bikes Serviced': '服务车辆',
   'Avg Rating': '平均评分',
   Satisfaction: '满意度',
+  // Recent work carousel (landing.html #recent-work)
+  'OUR WORK': '我们的作品',
+  'Recent Work': '近期作品',
+  'Real bikes our mechanics have fixed around Sydney, photographed on the job.':
+    '我们的技师在悉尼各地修好的真实单车，均为现场拍摄。',
+  'Previous photo': '上一张',
+  'Next photo': '下一张',
+  'Photos of our work': '我们的工作照片',
+  'A bike repaired by Dr. Bike Sydney': 'Dr. Bike Sydney 修好的单车',
   TESTIMONIALS: '客户评价',
   'What Our Customers Say': '客户怎么说',
   "Don't just take our word for it. Here's what Sydney cyclists have to say.":
@@ -574,26 +593,17 @@ export default {
   FAQ: '常见问题',
   'Frequently Asked Questions': '常见问题',
   'What areas do you service?': '你们服务哪些区域？',
-  'We service all suburbs within the Sydney metro area, including the CBD, Inner West, Eastern Suburbs, North Shore, and Western Sydney. Check availability when booking.':
-    '我们覆盖悉尼都会区所有郊区，包括CBD、Inner West、East悉尼东部、North Shore和西悉尼。预订时请查看是否可预约。',
   'What if I need to reschedule?': '如果我需要改期怎么办？',
-  'You can reschedule anytime via your booking confirmation link or by calling us. No cancellation fee if you reschedule more than 2 hours in advance.':
-    '您可以随时通过预订确认链接或致电我们改期。提前2小时以上改期不收取取消费用。',
   'Do you bring spare parts?': '你们会带备用零件吗？',
-  "Yes, our fully-equipped van carries common parts like brake pads, cables, chains, and tubes. For less common parts, we'll source them and return to complete the service.":
-    '是的，我们配备齐全的服务车携带刹车片、线缆、链条、内胎等常用零件。较少见的零件我们会另行采购后返回完成服务。',
   'How long does a service take?': '一次服务需要多长时间？',
-  "A Tune-Up typically takes 45-60 minutes. A Standard Service takes 60-90 minutes. A Standard+ Service can take 2-3 hours. We'll give you an estimated time when you book.":
-    '基础调校通常需要45-60分钟。标准服务需要60-90分钟。标准+服务可能需要2-3小时。预订时我们会告知预计时长。',
   'What payment methods do you accept?': '你们接受哪些支付方式？',
-  'We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $25, depending on your suburb) is charged at booking; the remainder is charged on completion.':
-    '我们接受所有主流信用卡和借记卡、Apple Pay和Google Pay。预订时收取上门检查费押金（从$25起，视郊区而定），其余金额在服务完成后收取。',
+  'We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $35, depending on your suburb) is charged at booking; the remainder is charged on completion.':
+    '我们接受所有主流信用卡和借记卡、Apple Pay和Google Pay。预订时收取上门检查费押金（从$35起，视郊区而定），其余金额在服务完成后收取。',
   "Still have questions? We're here to help!": '还有疑问？我们随时为您解答！',
   'Contact Us': '联系我们',
-  'Ready to Experience': '准备好体验',
-  'Premium Bike Service?': '高端自行车服务了吗？',
-  'Book your service today and join hundreds of satisfied cyclists across Sydney.':
-    '立即预订，加入悉尼数百位满意骑行者的行列。',
+  'Bike Not Riding Right?': '自行车骑着不顺？',
+  'Book online in a couple of minutes and we come to your door.':
+    '几分钟就能在线预约，我们上门服务。',
   'Book Now': '立即预订',
   'Start Your Membership': '开始您的会员',
   'Phone Number (04XX XXX XXX)': '电话号码 (04XX XXX XXX)',
@@ -614,8 +624,8 @@ export default {
   'About Us': '关于我们',
   'My Account': '我的账户',
   'Sydney, NSW': '悉尼, NSW',
-  'Mon – Sun: 8:30AM – 4:00PM': '周一至周日：8:30 - 16:00',
-  'Mon - Sun: 8:30AM - 4:00PM': '周一至周日：8:30 - 16:00',
+  'Mon – Sat: 8:00AM – 5:00PM': '周一至周六：8:00 - 17:00',
+  'Mon - Sat: 8:00AM - 5:00PM': '周一至周六：8:00 - 17:00',
   'Healthy bikes, happy riders': '健康的自行车，快乐的骑行者',
 
   // ── landing.html (desktop) — Navbar ──────────────────────────────────
@@ -627,9 +637,8 @@ export default {
   'Bookings · Bikes · Membership': '预订 · 自行车 · 会员',
   // Trust badges bar
   '100% Satisfaction Guarantee': '100%满意保证',
-  'Verified Mechanic': '认证技工',
-  'Background Checked': '背景审查',
-  'Fully Insured': '全额保险',
+  '10 years of experience': '10年经验',
+  'Fully equipped mobile workshop': '设备齐全的移动维修车间',
   'ASAP Response': '即时响应',
   'Transparent Pricing': '价格透明',
   'Sydney Wide': '覆盖全悉尼',
@@ -643,16 +652,42 @@ export default {
   // comment for context)
   'Book a service': '预约服务',
   'Get Your Free Quote': '获取免费报价',
-  'Qualified Mechanic': '专业技工',
-  'Fully Equipped Van': '装备齐全的服务车',
-  '5 Star Rated': '五星好评',
+  '10 Years of Experience': '10年经验',
+  'Fully Equipped Workshop': '设备齐全的移动维修车间',
+  '14-Day Guarantee': '14天保修',
   // Mechanics 3D carousel
   'OUR TEAM': '我们的团队',
   'Meet Your Mechanics': '认识我们的技工',
-  'Qualified, background-checked mechanics rated by real Sydney riders.':
-    '经过认证和背景审查的技工，由悉尼真实骑行者评分。',
+  // Landing, phase 2 of the conversion study (2026-11-03): About + Mechanics
+  // as one block, and the coverage section
+  'Who Comes to Your Home': '谁会上门为您服务',
+  COVERAGE: '服务范围',
+  'Areas We Cover': '我们的服务区域',
+  'Every visit starts from our Northern Beaches base. The visit & diagnosis fee comes from the real driving time to your address, not from the suburb name.':
+    '每次上门都从我们位于 Northern Beaches 的基地出发。上门检查费按到您地址的实际车程计算，而不是按区域名称。',
+  'Northern Beaches': 'Northern Beaches',
+  'Up to 20 minutes': '20 分钟车程内',
+  'Manly, Balgowlah, Dee Why, Narrabeen and Frenchs Forest':
+    'Manly、Balgowlah、Dee Why、Narrabeen 和 Frenchs Forest',
+  '20 to 35 minutes': '20 至 35 分钟车程',
+  'Mona Vale, Terrey Hills, Neutral Bay, North Sydney, Chatswood and the CBD':
+    'Mona Vale、Terrey Hills、Neutral Bay、North Sydney、Chatswood 和 CBD',
+  'The far peninsula': '半岛北端',
+  'Newport, Bayview, Church Point, Avalon and Palm Beach':
+    'Newport、Bayview、Church Point、Avalon 和 Palm Beach',
+  '35 to 45 minutes': '35 至 45 分钟车程',
+  'Surry Hills, Glebe, Newtown, Balmain and Bondi Junction':
+    'Surry Hills、Glebe、Newtown、Balmain 和 Bondi Junction',
+  'Further out': '更远的地区',
+  'Hornsby, Western Sydney, the Sutherland Shire and the Blue Mountains. Nothing is charged online: send your address and we quote the trip.':
+    'Hornsby、Western Sydney、Sutherland Shire 和 Blue Mountains。线上不收取任何费用：发送您的地址，我们为您报价。',
+  Quote: '报价',
+  '10 years of fixing bikes, rated by real Sydney riders.':
+    '10年自行车维修经验，由悉尼真实骑行者评分。',
   'Previous mechanic': '上一位技工',
   'Next mechanic': '下一位技工',
+  'Previous review': '上一条评价',
+  'Next review': '下一条评价',
   'Our mechanic profiles are coming soon.': '技工资料即将上线。',
   // Memberships section (landing-specific)
   Monthly: '按月',
@@ -687,8 +722,8 @@ export default {
   // Services intro + "All Services" modal
   'Book a Service →': '预约服务 →',
   'All Services': '所有服务',
-  'All prices include a visit & diagnosis fee (from $25, depending on your suburb). We come to you.':
-    '所有价格均含上门检查费（从$25起，视郊区而定），我们会上门为您服务。',
+  'The visit & diagnosis fee is added to the prices below (from $35, depending on your suburb). We come to you.':
+    '以下价格另加上门检查费（从$35起，视郊区而定），我们会上门为您服务。',
   Essentials: '基础服务',
   'Tyres & Wheels': '轮胎与车轮',
   'Cables & Accessories': '线缆与配件',
@@ -696,6 +731,9 @@ export default {
   'Full tune-up + wheel true + drivetrain clean': '全面调校 + 车轮校正 + 传动系统清洁',
   'Ultimate Overhaul': '终极大修',
   'Strip & rebuild, all consumables replaced': '拆解重装，更换所有易损件',
+  // Tambien es el nombre de la fila del catalogo (regla 1 del bloque del final).
+  'Bike Wash': '自行车清洗',
+  'Full bike wash and dry': '全面清洗并擦干',
   'Flat Tyre Repair': '爆胎修理',
   'Tube replace or patch, remount & inflate': '更换或修补内胎，重新安装并充气',
   'Tyre Replacement': '轮胎更换',
@@ -730,10 +768,10 @@ export default {
   'Clean, adjust, regrease': '清洁、调整、重新润滑',
   'Custom Quote': '定制报价',
   'E-bikes, carbon, vintage, insurance claims': '电动自行车、碳纤维车架、老式车、保险理赔',
-  'All prices include a visit & diagnosis fee (from $25, depending on your suburb). Parts charged separately unless stated.':
-    '所有价格均含上门检查费（从$25起，视郊区而定）。除另有说明外，零件费用另计。',
-  'Sunday & NSW public holiday bookings +20%. Saturday is normal price.':
-    '周日及新南威尔士州公共假日预订加收20%。周六按正常价格计算。',
+  'Plus a visit & diagnosis fee (from $35, depending on your suburb). Parts charged separately unless stated.':
+    '另加上门检查费（从$35起，视郊区而定）。除另有说明外，零件费用另计。',
+  'NSW public holiday bookings +20%. Saturday is normal price.':
+    '新南威尔士州公共假日预订加收20%。周六按正常价格计算。',
 
   // ── Testimonials (landing.html specific reviews) ─────────────────────
   "Real reviews from Sydney cyclists who've used Dr. Bike Sydney.":
@@ -760,9 +798,8 @@ export default {
   'Service Type': '服务类型',
   'Preferred date': '首选日期',
   'Preferred Time': '首选时间',
-  'Morning (8:30am - 12pm)': '上午 (8:30 - 12:00)',
-  'Afternoon (12pm - 4pm)': '下午 (12:00 - 16:00)',
-  'Evening (4pm - 7pm)': '傍晚 (16:00 - 19:00)',
+  'Morning (8am - 12pm)': '上午 (8:00 - 12:00)',
+  'Afternoon (12pm - 5pm)': '下午 (12:00 - 17:00)',
   'Enter your address': '输入您的地址',
   'Continue Booking': '继续预订',
   '✓ Confirmation in minutes': '✓ 几分钟内确认',
@@ -954,23 +991,15 @@ export default {
   '1 free maintenance service per month (Tune-Up)': '每月1次免费保养服务（基础调校）',
   '10% discount on parts': '零件享9折',
   'Digital bike history log': '数字化车辆记录',
-  'Emergency services, discount on extra services, unlimited visits. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    '紧急服务、额外服务折扣、无限次上门不含在内。备件或更换零件（如链条、变速器、刹车卡钳、线缆）按成本价另行收费。',
   'A regular Tune-Up costs $109. With Basic you save $52/month.':
     '普通基础调校售价$109。使用Basic每月可节省$52。',
   '2 free services per month (any type), visit & diagnosis fee included':
     '每月2次免费服务（任意类型），含上门检查费',
   '15% discount on parts': '零件享85折',
   '1 emergency callout per month': '每月1次紧急上门',
-  'Unlimited visits, discount on services beyond monthly limit. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    '无限次上门、超出每月限额的服务折扣不含在内。备件或更换零件（如链条、变速器、刹车卡钳、线缆）按成本价另行收费。',
-  'Unlimited visits. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    '无限次上门。备件或更换零件（如链条、变速器、刹车卡钳、线缆）按成本价另行收费。',
   '2 services/month = $218 value. With Standard you save $121/month.':
     '每月2次服务价值$218。使用Standard每月可节省$121。',
   '20% discount on parts': '零件享8折',
-  'High-end parts (charged at cost). Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    '高端零件按成本价收费。备件或更换零件（如链条、变速器、刹车卡钳、线缆）按成本价另行收费。',
   'Unlimited services + emergency = $400+ value. With VIP you save $250+/month.':
     '无限次服务+紧急上门 = 价值$400以上。使用VIP每月可节省$250以上。',
   'Get Started - $97/month': '立即开始 - $97/月',
@@ -979,45 +1008,43 @@ export default {
   'Get Started -': '立即开始 -',
 
   // ── Membership redesign 2026-07-22 (3 free-quota categories) ─────────
-  '1 free minor repair (under $60) + 1 free bike wash per month':
-    '每月1次免费小额维修（低于$60）+ 1次免费洗车',
+  '1 free minor repair (under $70) + 1 free bike wash per month':
+    '每月1次免费小额维修（低于$70）+ 1次免费洗车',
   '5% off extra services': '额外服务享95折',
   '10% off extra services': '额外服务享9折',
-  'Visit & diagnosis applies (from $25, depending on your suburb)':
-    '需支付上门检查费（从$25起，视郊区而定）',
+  'Visit & diagnosis applies (from $35, depending on your suburb)':
+    '需支付上门检查费（从$35起，视郊区而定）',
   'Priority scheduling (72hs)': '优先预约（72小时）',
-  '2 free minor repairs (under $60) + 1 free bike wash + 1 free Tune-Up per month':
-    '每月2次免费小额维修（低于$60）+ 1次免费洗车 + 1次免费基础调校',
+  '1 free minor repair (under $70) + 1 free bike wash + 1 free Tune-Up per month':
+    '每月1次免费小额维修（低于$70）+ 1次免费洗车 + 1次免费基础调校',
   'Visit & diagnosis included': '含上门检查费',
   '1 emergency callout per month (visit & diagnosis fee applies)':
     '每月1次紧急上门（需付上门检查费）',
-  '3 free minor repairs (under $60) + 2 free bike washes + 1 free Tune-Up per month':
-    '每月3次免费小额维修（低于$60）+ 2次免费洗车 + 1次免费基础调校',
+  '2 free minor repairs (under $70) + 2 free bike washes + 1 free Tune-Up per month':
+    '每月2次免费小额维修（低于$70）+ 2次免费洗车 + 1次免费基础调校',
   '15% off extra services, plus 5% more': '额外服务享85折，再多减5%',
   '1 emergency callout per month (visit & diagnosis fee waived in your zone)':
     '每月1次紧急上门（在您所在区域内免上门检查费）',
-  '1 free minor repair per month (any repair under $60)':
-    '每月1次免费小额维修（任何低于$60的维修）',
+  '1 free minor repair per month (any repair under $70)':
+    '每月1次免费小额维修（任何低于$70的维修）',
   '1 free bike wash per month': '每月1次免费洗车',
-  'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $25, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    '数字化服务记录是Standard/VIP会员专享。不含上门检查费 - 您的覆盖服务仍需支付上门检查费（从$25起，视郊区而定）。完整保养服务（基础调校及以上）不计入免费小额维修额度。备件或更换零件（如链条、变速器、刹车卡钳、线缆）按成本价另行收费。',
-  'A wash plus an average minor repair is worth around $75. With Basic ($67/month) you come out ahead before the 5% discount on anything else.':
-    '一次洗车加一次平均小额维修价值约$75。使用Basic（$67/月）在享受其他服务5%折扣之前就已经划算了。',
-  '2 free minor repairs per month (any repair under $60)':
-    '每月2次免费小额维修（任何低于$60的维修）',
+  'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $35, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.':
+    '数字化服务记录是Standard/VIP会员专享。不含上门检查费 - 您的覆盖服务仍需支付上门检查费（从$35起，视郊区而定）。完整保养服务（基础调校及以上）不计入免费小额维修额度。备件或更换零件（如链条、变速器、刹车卡钳、线缆）安装前会先报价，费用另计。',
+  'A wash plus an average minor repair is worth around $80. With Basic ($67/month) you come out ahead before the 5% discount on anything else.':
+    '一次洗车加一次平均小额维修价值约$80。使用Basic（$67/月）在享受其他服务5%折扣之前就已经划算了。',
+  '2 free minor repairs per month (any repair under $70)':
+    '每月2次免费小额维修（任何低于$70的维修）',
   '1 free Tune-Up per month': '每月1次免费基础调校',
   'Visit & diagnosis included on covered visits': '覆盖服务含上门检查费',
-  '1 emergency callout per month (visit & diagnosis fee applies, from $25 depending on your suburb)':
-    '每月1次紧急上门（需付上门检查费，从$25起视郊区而定）',
-  'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    '备件或更换零件（如链条、变速器、刹车卡钳、线缆）按成本价另行收费。',
-  'A Tune-Up ($109) + a wash ($35) + 2 minor repairs (~$80) = about $224 in free work every month, for $97.':
-    '1次基础调校（$109）+ 1次洗车（$35）+ 2次小额维修（约$80）= 每月约$224的免费服务，只需$97。',
-  '3 free minor repairs per month (any repair under $60)':
-    '每月3次免费小额维修（任何低于$60的维修）',
+  '1 emergency callout per month (visit & diagnosis fee applies, from $35 depending on your suburb)':
+    '每月1次紧急上门（需付上门检查费，从$35起视郊区而定）',
+  'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.':
+    '备件或更换零件（如链条、变速器、刹车卡钳、线缆）安装前会先报价，费用另计。',
+  'A Tune-Up ($119) + a wash ($50) + 1 minor repair (~$30) = about $199 in free work every month, for $97.':
+    '1次基础调校（$119）+ 1次洗车（$50）+ 1次小额维修（约$30）= 每月约$199的免费服务，只需$97。',
   '2 free bike washes per month': '每月2次免费洗车',
-  'A Tune-Up ($109) + 2 washes ($70) + 3 minor repairs (~$120) = about $299 in free work every month, for $197.':
-    '1次基础调校（$109）+ 2次洗车（$70）+ 3次小额维修（约$120）= 每月约$299的免费服务，只需$197。',
+  'A Tune-Up ($119) + 2 washes ($100) + 2 minor repairs (~$60) = about $279 in free work every month, for $197.':
+    '1次基础调校（$119）+ 2次洗车（$100）+ 2次小额维修（约$60）= 每月约$279的免费服务，只需$197。',
 
   // ── Gift card success alert ──────────────────────────────────────────
   '🎁 Gift card purchased! It has been emailed to the recipient with their unique code.':
@@ -1076,12 +1103,12 @@ export default {
   // ── FAQ (landing.html specific answers) ───────────────────────────────
   'We service all Sydney metro including Inner West, Eastern Suburbs, CBD, North Shore, Manly, and Northern Beaches.':
     '我们覆盖悉尼都会区所有区域，包括Inner West、Eastern Suburbs、CBD、North Shore、Manly和Northern Beaches。',
-  'You can reschedule or cancel up to 2 hours before your appointment at no charge.':
-    '您可以在预约前2小时内免费改期或取消。',
-  "Yes, we carry common parts in the van, but they are not included in the service price — they're charged separately at cost price with no markup.":
-    '是的，我们车上备有常用零件，但不包含在服务价格内 - 按成本价另行收费，不加价。',
-  'A basic tune-up takes 45-90 minutes. Full services can take 2-3 hours depending on the work required.':
-    '基础调校需要45-90分钟。完整服务根据所需工作可能需要2-3小时。',
+  "You can reschedule or cancel from the link in your booking confirmation, or by calling us. It's free with more than 24 hours' notice; with less, a fee of up to the visit & diagnosis fee may apply.":
+    '您可以通过预订确认中的链接或致电我们来改期或取消。提前24小时以上免费；不足24小时，可能收取最高相当于上门检查费的费用。',
+  "Yes. We carry inner tubes in the common sizes, and any other part your bike needs we source and come back to fit. Parts are not included in the service price - the mechanic quotes them before fitting anything, and they're charged separately.":
+    '是的。车上备有常见尺寸的内胎，您的自行车需要的其他零件我们会采购后再上门安装。零件不包含在服务价格内 - 技师会在安装前先报价，费用另计。',
+  "A Tune-Up takes about an hour, a Standard Service about 1.5 hours, a Standard+ Service about 2.5 hours and an Ultimate Overhaul about 4 hours. You'll see the estimate when you book.":
+    '基础保养约1小时，标准服务约1.5小时，标准+服务约2.5小时，全面翻新约4小时。预订时会显示预计时间。',
   'We accept all major credit cards, debit cards, Apple Pay, and Google Pay. Payment is taken after service completion.':
     '我们接受所有主流信用卡、借记卡、Apple Pay和Google Pay。服务完成后收取费用。',
   'Still have questions?': '还有疑问？',
@@ -1097,19 +1124,16 @@ export default {
   'We come to your office, warehouse or depot. Zero travel time for your team.':
     '我们上门到您的办公室、仓库或车队基地，为您的团队节省全部往返时间。',
   'Volume pricing': '批量优惠',
-  'Custom rates for 5+ bikes. The more bikes, the better the deal.':
-    '5辆以上自行车享定制价格，车辆越多优惠越大。',
+  'Custom rates from 4 bikes. The more bikes, the better the deal.':
+    '4辆起享定制价格，车辆越多优惠越大。',
   'Priority scheduling': '优先排期',
   'Fleet clients get first access to bookings and a dedicated point of contact.':
     '车队客户享有优先预约权和专属联系人。',
   'Service reports': '服务报告',
   'Full PDF report per bike after every visit. Track the health of your entire fleet.':
     '每次上门后为每辆车提供完整PDF报告，追踪整个车队的健康状况。',
-  'bikes serviced': '辆车已服务',
-  'response time': '响应时间',
-  'call-out for fleets': '车队上门检查费',
   'Get a fleet quote': '获取车队报价',
-  "We'll reply within 2 business hours": '我们会在2个工作小时内回复',
+  "We'll reply within one business day": '我们会在一个工作日内回复',
   'Business name *': '企业名称 *',
   'Your name *': '您的姓名 *',
   'Work email *': '工作邮箱 *',
@@ -1132,13 +1156,12 @@ export default {
   'Request Fleet Quote': '申请车队报价',
   "No commitment required. We'll build a custom plan for your team.":
     '无需承诺，我们会为您的团队制定专属方案。',
-  "Thanks! We'll be in touch within 2 business hours.": '谢谢！我们会在2个工作小时内联系您。',
+  "Thanks! We'll be in touch within one business day.": '谢谢！我们会在一个工作日内联系您。',
   'Check your inbox for a confirmation.': '请查收邮箱中的确认信息。',
   'Quote Requested': '已申请报价',
   'Something went wrong. Please email us directly.': '出现问题，请直接给我们发邮件。',
 
   // ── Final CTA ───────────────────────────────────────────────────────────
-  'Ready to Experience Premium Bike Service?': '准备好体验高端自行车服务了吗？',
 
   // ── Footer ──────────────────────────────────────────────────────────────
   'Professional bike service at your doorstep.': '上门专业自行车服务。',
@@ -1287,6 +1310,10 @@ export default {
   Before: '维修前',
   After: '维修后',
   '⭐ Rate this mechanic': '⭐ 为技师评分',
+  'Thanks for telling us': '感谢您告诉我们',
+  "We're sorry it wasn't a great experience. If something we fixed isn't right, it's covered by our 14-day guarantee.":
+    '很抱歉这次体验不够好。如果我们修过的地方有问题，可享受14天保修。',
+  'Report a problem': '报告问题',
   'Thanks for the 5 stars!': '感谢您的五星好评！',
   'Would you mind leaving a quick Google review? It helps other Sydney cyclists find us.':
     '方便在 Google 上留个简短评价吗？这能帮助更多悉尼骑行者找到我们。',
@@ -1320,7 +1347,7 @@ export default {
   'Type a message': '输入消息',
   'Toggle password visibility': '显示或隐藏密码',
   'Could not enable notifications:': '无法开启通知：',
-  '100% Satisfaction': '100% 满意',
+  '14-day guarantee': '14天保修',
   'Trusted by cyclists across Sydney': '深受悉尼各地骑行者信赖',
   'Be the first to leave a review': '成为第一个留下评价的人',
   'Real reviews from Sydney cyclists will show up here as soon as clients start sharing their experience.':
@@ -1355,9 +1382,10 @@ export default {
   'Live updates stopped. Reload to try again.': '实时更新已停止。请重新加载后重试。',
   '⏳ Pending confirmation': '⏳ 等待确认',
   '✅ Confirmed': '✅ 已确认',
-  '🚐 Mechanic on the way!': '🚐 技师正在路上！',
+  '🛻 Mechanic on the way!': '🛻 技师正在路上！',
   '✅ Service completed': '✅ 服务已完成',
   Van: '服务车',
+  Mechanic: '技师',
   'Service price': '服务价格',
   'Locating mechanic...': '正在定位技师...',
   Live: '实时',
@@ -1416,6 +1444,7 @@ export default {
   'Derailleur indexing and cable tension adjustment.': '变速器档位微调和线材张力调整。',
   'Replace outer and inner cables.': '更换内线和外套管。',
   'Professional fitting of accessories.': '专业安装各类配件。',
+  'Your bike washed and dried.': '为您的自行车清洗并擦干。',
   'Full assembly of a new boxed bike. Price change depending on the size and kind of bike.':
     '从纸箱完整组装新车。价格视车架尺寸和车型而定。',
   'Urgent same-day help. Contact us directly on 0433 963 250 and we quote your repair.':
@@ -1436,6 +1465,131 @@ export default {
   'Tubeless conversion per wheel.': '每轮真空胎改装。',
   'Per spoke, includes wheel re-true': '按辐条计价，含轮组重新校正',
   'New tyre fitted, tyre cost extra': '安装新外胎，外胎另行计价',
+  // 7-nov-2026: the catalog split into variants (brakes, gears, tubes,
+  // tubeless, handlebars). Card heading = table name, so one entry each.
+  'Inner Tube Replacement': '更换内胎',
+  'Inner Tube Replacement - E-bike': '更换内胎 - 电动车',
+  'Tubeless Puncture Repair': '无内胎补胎',
+  'Tubeless Rim Tape': '无内胎轮圈胶带',
+  'Tubeless Rim Tape - with CushCore': '无内胎轮圈胶带 - 含CushCore',
+  'Tubeless Sealant Top-Up': '无内胎补胎液补充',
+  'Tubeless Tyre Replacement': '无内胎轮胎更换',
+  'Tubeless Tyre Replacement - with CushCore': '无内胎轮胎更换 - 含CushCore',
+  'CushCore Install': 'CushCore安装',
+  'Brake Adjustment - V-brake / Mechanical': '刹车调整 - V刹 / 机械碟刹',
+  'Brake Adjustment - Hydraulic': '刹车调整 - 油压碟刹',
+  'Brake Adjustment - Hydraulic + Rotor True': '刹车调整 - 油压 + 碟片校正',
+  'Brake Lever Replacement': '刹车把更换',
+  'Brake Install - External Routing': '刹车安装 - 外走线',
+  'Brake Install - Internal Routing': '刹车安装 - 内走线',
+  'Brake Hose - Hydraulic, External': '油压刹车油管 - 外走线',
+  'Brake Hose - Hydraulic, Internal': '油压刹车油管 - 内走线',
+  'Gear Adjustment - up to 8-speed': '变速调整 - 8速及以下',
+  'Gear Adjustment - 10/11/12-speed': '变速调整 - 10/11/12速',
+  'Gear Adjustment - Electronic': '变速调整 - 电子变速',
+  'Cable & Housing - Mechanical, External': '线管与线壳 - 机械，外走线',
+  'Cable & Housing - Mechanical, Internal': '线管与线壳 - 机械，内走线',
+  'Grip Install': '车把握套安装',
+  'Handlebar Replacement - Flat': '车把更换 - 平把',
+  'Handlebar Replacement - Flat, Cut to Size': '车把更换 - 平把，裁切至合适宽度',
+  'Handlebar Replacement - Road': '车把更换 - 公路弯把',
+  'Headset Service - Internal Routing': '头碗保养 - 内走线',
+  'A Standard Service for e-bikes, plus a check of the electrical connections and every bolt.':
+    '电动车版标准保养，另检查电气连接和所有螺丝。',
+  'Tune-Up plus drivetrain clean, bearings cleaned, minor wheel true and inspection report.':
+    '基础调校加传动系统清洁、轴承清洁、轻度车轮校正和检查报告。',
+  'Everything in Standard plus new cable housing and steel inner cables, wheel truing, headset check and hydraulic brakes bled of air bubbles (no oil change).':
+    '包含标准保养全部内容，另更换新线管和钢制内线、车轮校正、头碗检查，以及油压刹车排除气泡（不换油）。',
+  'New tyre fitted on a wheel with an inner tube. Tyre not included.':
+    '为有内胎的车轮安装新外胎。不含外胎费用。',
+  'Tubeless setup per wheel: new rim tape and sealant, tyre mounted. Valve not included.':
+    '每个车轮的无内胎安装：新轮圈胶带和补胎液，安装外胎。不含气嘴。',
+  'Significant spoke tension correction. Nipples included.': '大幅校正辐条张力。含辐条帽。',
+  'Disc pads (caliper aligned) or V-brake pads, per brake.':
+    '碟刹片（含卡钳对正）或V刹刹车皮，按每个刹车计。',
+  'Full hydraulic bleed with fresh oil, per brake.': '完整油压排气并更换新油，按每个刹车计。',
+  'Fit and size a new chain, gears adjusted. Chain not included.':
+    '安装新链条并截至合适长度，含变速调整。不含链条费用。',
+  'Bottom bracket cleaned and greased, or replaced if needed. Part not included.':
+    '清洁并润滑中轴，如有需要则更换。不含零件费用。',
+  'Clean, adjust and regrease headset. Bearings always cleaned.':
+    '清洁、调整并重新润滑头碗。轴承一律清洁。',
+  'Flat tyre fixed with a new inner tube, per wheel. Tube not included.':
+    '用新内胎修复爆胎，按每个车轮计。不含内胎费用。',
+  'V-brake or mechanical disc brake adjusted, per brake. Levers checked.':
+    '调整V刹或机械碟刹，按每个刹车计。并检查刹车把。',
+  'Brake fitted with external routing, per brake.': '外走线安装刹车，按每个刹车计。',
+  'Derailleur indexing and cable tension, up to 8-speed.': '变速器定位和线缆张力调整，8速及以下。',
+  'Outer housing and steel inner cable replaced, external routing.':
+    '更换外线管和钢制内线，外走线。',
+  'Flat handlebar replaced, controls refitted.': '更换平把，并重新安装操控件。',
+  'New inner tube on an e-bike wheel. Tube not included.': '为电动车车轮更换新内胎。不含内胎费用。',
+  'From $55: a plug, or a full strip to fix the tape or valve with fresh sealant.':
+    '$55起：补胎塞，或完全拆卸修复轮圈胶带或气嘴并加入新补胎液。',
+  'New tubeless rim tape, per wheel.': '更换新的无内胎轮圈胶带，按每个车轮计。',
+  'New tubeless rim tape on a wheel with a CushCore insert, per wheel.':
+    '为装有CushCore内衬的车轮更换新的无内胎轮圈胶带，按每个车轮计。',
+  'Sealant top-up only, per wheel.': '仅补充补胎液，按每个车轮计。',
+  'New tubeless tyre fitted, per wheel. Tyre and sealant not included.':
+    '安装新的无内胎外胎，按每个车轮计。不含外胎和补胎液费用。',
+  'New tubeless tyre fitted over a CushCore insert, per wheel. Tyre and sealant not included.':
+    '在CushCore内衬上安装新的无内胎外胎，按每个车轮计。不含外胎和补胎液费用。',
+  'CushCore insert installed, per wheel. Sealant and parts not included.':
+    '安装CushCore内衬，按每个车轮计。不含补胎液和零件费用。',
+  'Hydraulic disc brake adjusted, per brake. Rotor alignment not included.':
+    '调整油压碟刹，按每个刹车计。不含碟片校正。',
+  'Hydraulic disc brake checked for air bubbles and the rotor aligned, per brake.':
+    '检查油压碟刹是否有气泡并校正碟片，按每个刹车计。',
+  'Brake lever replaced and air bubbles bled out, no oil change.': '更换刹车把并排除气泡，不换油。',
+  'Brake fitted with internal routing, per brake. More if the motor has to come out.':
+    '内走线安装刹车，按每个刹车计。如需拆下电机则费用更高。',
+  'Hydraulic brake hose replaced, external routing.': '更换油压刹车油管，外走线。',
+  'Hydraulic brake hose replaced, internal routing.': '更换油压刹车油管，内走线。',
+  'Derailleur indexing and cable tension, 10, 11 or 12-speed.':
+    '变速器定位和线缆张力调整，10、11或12速。',
+  'Electronic shifting adjusted and indexed.': '调整并校准电子变速。',
+  'Outer housing and steel inner cable replaced, internal routing.':
+    '更换外线管和钢制内线，内走线。',
+  'Flat-bar grips fitted.': '安装平把握套。',
+  'Flat handlebar replaced and cut to width, controls refitted.':
+    '更换平把并裁切至合适宽度，重新安装操控件。',
+  'Drop handlebar replaced. New bar tape required, not included.':
+    '更换公路弯把。需要新车把带，费用另计。',
+  'Headset serviced on a bike with internal cable routing. Bearings always cleaned.':
+    '为内走线自行车保养头碗。轴承一律清洁。',
+  'Standard Service for e-bikes, plus electrical checks': '电动车版标准保养，另加电气检查',
+  'Everything in Standard + new cables & housing': '标准保养全部内容 + 新线缆和线管',
+  'New inner tube fitted, per wheel (tube extra)': '安装新内胎，按每个车轮计（内胎另计）',
+  'New inner tube on an e-bike wheel (tube extra)': '为电动车车轮安装新内胎（内胎另计）',
+  'New tubeless tyre fitted (tyre and sealant extra)': '安装新的无内胎外胎（外胎和补胎液另计）',
+  'Tubeless tyre fitted over CushCore (tyre and sealant extra)':
+    '在CushCore上安装无内胎外胎（外胎和补胎液另计）',
+  'New tape and sealant, tyre mounted (valve extra)': '新胶带和补胎液，安装外胎（气嘴另计）',
+  'Plug, or full strip with fresh sealant': '补胎塞，或完全拆卸并加入新补胎液',
+  'New tubeless rim tape, per wheel': '新的无内胎轮圈胶带，按每个车轮计',
+  'New rim tape on a wheel with CushCore': '为装有CushCore的车轮更换轮圈胶带',
+  'Fresh sealant, per wheel': '新补胎液，按每个车轮计',
+  'CushCore insert fitted (sealant and parts extra)': '安装CushCore内衬（补胎液和零件另计）',
+  'Full spoke tension & rim alignment, nipples included': '完整辐条张力调整和轮圈校正，含辐条帽',
+  'Per brake, levers checked': '按每个刹车计，检查刹车把',
+  'Per brake, rotor alignment not included': '按每个刹车计，不含碟片校正',
+  'Air bubbles checked, rotor aligned': '检查气泡，校正碟片',
+  'Disc (caliper aligned) or V-brake, per brake': '碟刹（含卡钳对正）或V刹，按每个刹车计',
+  'Lever swapped, bubbles bled, no oil change': '更换刹车把，排除气泡，不换油',
+  'Brake fitted, external routing': '安装刹车，外走线',
+  'Brake fitted, internal routing': '安装刹车，内走线',
+  'Hydraulic hose replaced, external routing': '更换油压油管，外走线',
+  'Hydraulic hose replaced, internal routing': '更换油压油管，内走线',
+  'Indexing for 10, 11 or 12-speed': '10、11或12速定位调整',
+  'Electronic shifting adjusted': '调整电子变速',
+  'Chain fitted, gears adjusted (chain extra)': '安装链条，调整变速（链条另计）',
+  'Housing and steel inner cable, external routing': '线管和钢制内线，外走线',
+  'Housing and steel inner cable, internal routing': '线管和钢制内线，内走线',
+  'Flat-bar grips fitted': '安装平把握套',
+  'Flat bar swapped, controls refitted': '更换平把，重新安装操控件',
+  'Flat bar swapped and cut to width': '更换平把并裁切至合适宽度',
+  'Drop bar swapped (new bar tape required, extra)': '更换公路弯把（需要新车把带，另计）',
+  'Headset service on bikes with internal cables': '内走线自行车的头碗保养',
   // La pantalla de error que reemplaza la pagina en blanco (PENDIENTES 81).
   'This screen did not load': '此页面未能加载',
   'Nothing you entered has been lost. Try again, or go back and come in from the home screen.':
@@ -1452,7 +1606,422 @@ export default {
   // Ninguna de las de `{n}` la detecta scripts/i18n-check.mjs.
   'Reviews on Google': '谷歌评价',
   '{n} review on Google': '{n} 条谷歌评价',
+  'Next available: today at {time}': '最早可预约：今天 {time}',
+  'Next available: tomorrow at {time}': '最早可预约：明天 {time}',
+  'Next available: {day} at {time}': '最早可预约：{day} {time}',
   '{n} reviews on Google': '{n} 条谷歌评价',
   '{n} review from our clients': '{n} 条客户评价',
   '{n} reviews from our clients': '{n} 条客户评价',
+  // ── La tienda de repuestos LEBYCLE ──
+  Shop: '商店',
+  Cart: '购物车',
+  'Loading the shop...': '正在加载商店...',
+  'The shop did not load': '商店加载失败',
+  'All products': '全部商品',
+  Filters: '筛选',
+  'Close filters': '关闭筛选',
+  Section: '分类',
+  Price: '价格',
+  Clear: '清除',
+  'Show products': '显示商品',
+  'Sort the products': '商品排序',
+  'Most stocked first': '尺寸最多优先',
+  'Price, low to high': '价格从低到高',
+  'Price, high to low': '价格从高到低',
+  'Name, A to Z': '名称 A 到 Z',
+  'Nothing matches those filters': '没有符合筛选的商品',
+  'Try removing one of them.': '试着去掉一个筛选条件。',
+  'Size and fit': '尺寸与规格',
+  Code: '编码',
+  'One less': '减一',
+  'One more': '加一',
+  Added: '已加入',
+  Remove: '移除',
+  Subtotal: '小计',
+  'Your cart is empty': '购物车是空的',
+  'Parts you add show up here.': '你加入的配件会显示在这里。',
+  'Go to the shop': '去商店',
+  'No longer available': '已不再供应',
+  Back: '返回',
+  'Back to the shop': '返回商店',
+  'LEBYCLE parts, delivered': 'LEBYCLE 配件，送货上门',
+  'Shop all': '查看全部',
+  'PARTS SHOP': '配件商店',
+  'Not sure which one fits? Send us a photo on WhatsApp and we will tell you — 0433 963 250.':
+    '不确定哪个适合？发照片到 WhatsApp，我们告诉你 — 0433 963 250。',
+  'Delivery is worked out at checkout. [CONFIRMAR PLAZO DE ENTREGA]':
+    '运费在结账时计算。[CONFIRMAR PLAZO DE ENTREGA]',
+  'One of these is no longer in the catalogue. Remove it to keep going.':
+    '其中一项已不在目录中。请移除后继续。',
+  'The same parts we fit, at the door. Tracked delivery across Australia.':
+    '我们安装所用的同款配件，直送到家。全澳可追踪配送。',
+  'sizes and fits': '种尺寸与规格',
+  Checkout: '结账',
+  'Add to cart': '加入购物车',
+  'Your order': '你的订单',
+  'Place the order': '提交订单',
+  'We need an address and a suburb to send this to.': '我们需要地址和区名才能寄送。',
+  'Checking the prices...': '正在核对价格...',
+  'The price changed to': '价格已变为',
+  Order: '订单',
+  'Order placed': '订单已提交',
+  Email: '邮箱',
+  Phone: '电话',
+  'Street address': '街道地址',
+  Suburb: '区名',
+  Postcode: '邮编',
+  'Back to the cart': '返回购物车',
+  'Go to the home screen': '返回主页',
+  // La tienda de escritorio (shop.html)
+  'Skip to the shop': '跳到商店',
+  'LEBYCLE parts, straight from the maker': 'LEBYCLE 配件，厂家直供',
+  'Delivered across Australia': '全澳配送',
+  Parts: '配件',
+  Tools: '工具',
+  Accessories: '附件',
+  Care: '保养',
+  Gear: '装备',
+  'Search the shop': '搜索商店',
+  'mobile bike service across Sydney': '悉尼上门自行车服务',
+  Terms: '条款',
+  'Dr. Bike Sydney, home': 'Dr. Bike Sydney，首页',
+  Main: '主导航',
+  'Open the cart': '打开购物车',
+  'Shop sections': '商店分类',
+  'Search parts and tools': '搜索配件和工具',
+  Search: '搜索',
+  'Close the cart': '关闭购物车',
+  sizes: '种尺寸',
+  'Choose size': '选择尺寸',
+  'Workshop grade, trade price': '专业级品质，批发价格',
+  'The parts we use,': '我们自己使用的配件，',
+  'for sale': '现在出售',
+  'One brand, on purpose. LEBYCLE makes the workshop stands, the tools and the wear parts our own mechanics use, and we sell the same parts here, ordered straight from the factory.':
+    '只用一个品牌，这是我们的选择。LEBYCLE 生产我们技师使用的维修架、工具和易损件，我们在这里出售同样的配件，直接向工厂订购。',
+  'Most stocked': '款式最全',
+  'See all': '查看全部',
+  'Our workshop has wheels': '我们的车间装在车轮上',
+  'There is no shop to drive to. The mechanic brings the tools to your door, anywhere in Sydney.':
+    '无需前往门店。技师带着工具上门，悉尼任何地方都可以。',
+  'The parts in this shop are the ones our mechanics reach for. Not sure which one fits your bike? Send us a photo on WhatsApp and we tell you.':
+    '本店的配件都是我们技师常用的。不确定哪个适合你的自行车？通过 WhatsApp 发照片给我们，我们告诉你。',
+  products: '件商品',
+  'every size and fit lives inside its product': '所有尺寸和规格都在各自的商品里',
+  'Clear all filters': '清除所有筛选',
+  Showing: '显示',
+  of: '共',
+  Show: '每页',
+  Sort: '排序',
+  Previous: '上一页',
+  Next: '下一页',
+  Page: '第',
+  'See all products': '查看所有商品',
+  'Not sure? Read it off the tyre wall': '不确定？看看轮胎侧面',
+  options: '个选项',
+  'One size': '单一尺寸',
+  'Not sure which one fits?': '不确定哪个适合？',
+  'Send us a photo on': '发照片到',
+  Specs: '规格',
+  'One of these is no longer in the shop. Remove it to keep going.':
+    '其中一件已下架。请移除后继续。',
+  'Keep shopping': '继续购物',
+  'Go to Dr. Bike Sydney': '前往 Dr. Bike Sydney',
+  Pages: '页码',
+  'This page is not available': '此页面不可用',
+  'Results for': '搜索结果：',
+  'More in': '更多',
+  Selected: '已选',
+  'Sizes in this product': '本商品尺寸数',
+  Brand: '品牌',
+  // La tienda: el pago con tarjeta
+  'Where it goes': '配送信息',
+  Card: '银行卡',
+  'Change my details': '修改我的信息',
+  'Test mode: no money is taken. Use the card 4242 4242 4242 4242, any future date and any CVC.':
+    '测试模式：不会扣款。请使用卡号 4242 4242 4242 4242，任意未来日期和任意 CVC。',
+  Pay: '支付',
+  'Your card goes straight to Stripe. We never see the number.':
+    '您的卡信息直接发送给 Stripe，我们永远看不到卡号。',
+  'Preparing the payment...': '正在准备付款...',
+  'Paying...': '正在付款...',
+  'Your bank has not confirmed the payment yet. We will email you as soon as it does.':
+    '您的银行尚未确认付款。确认后我们会立即发邮件通知您。',
+  'Your order is paid': '您的订单已付款',
+  'We emailed you the details. The tracking number follows as soon as it ships.':
+    '我们已通过邮件发送订单详情。发货后会立即发送物流单号。',
+  'Your payment went through. If no email arrives in a few minutes, call 0433 963 250.':
+    '您的付款已完成。如果几分钟内没有收到邮件，请致电 0433 963 250。',
+  'Test order: no money was taken.': '测试订单：未扣款。',
+  'The card form could not load. Check your connection and try again.':
+    '银行卡表单无法加载。请检查网络后重试。',
+  'The card was not accepted.': '该银行卡未被接受。',
+  'The shop checkout is not switched on yet.': '商店付款尚未开通。',
+  'Your cart is empty.': '您的购物车是空的。',
+  'Some items are no longer available.': '部分商品已无货。',
+  'That order has no payment yet.': '该订单尚无付款。',
+  'The amount paid does not match the order.': '付款金额与订单不符。',
+  // La tienda: stock y agotados
+  'Sold out': '已售罄',
+  Only: '仅剩',
+  left: '件',
+  'One of these cannot be bought right now. Remove it or lower the quantity to keep going.':
+    '其中有商品暂时无法购买。请移除或减少数量后继续。',
+  'Some items are sold out or have fewer left than you asked for.': '部分商品已售罄或库存不足。',
+  // La tienda: envio y plazo
+  Shipping: '运费',
+  Free: '免费',
+  'Free shipping': '免运费',
+  'free over': '满额免运费：',
+  'Delivered in': '送达时间',
+  'business days': '个工作日',
+  'Delivery is worked out at checkout.': '运费在结账时计算。',
+  // La tienda: destacados y fotos
+  'Show this photo': '查看这张照片',
+  Featured: '精选推荐',
+  'includes heavier items': '含较重商品',
+  'Heavier item': '较重商品',
+  shipping: '运费',
+  // Triage de la reserva (js/triage-questions.js): cada pregunta, ayuda y opcion.
+  'What type of bike is it?': '这是什么类型的自行车？',
+  Mountain: '山地车',
+  Gravel: '砾石车',
+  'Hybrid or commuter': '混合型或通勤车',
+  Kids: '儿童车',
+  'I am not sure': '不确定',
+  'Anything else we should know?': '还有什么需要我们了解的吗？',
+  'A few words is enough.': '简单几个字就可以。',
+  'What is going wrong?': '出了什么问题？',
+  'When does it happen, and what do you hear or feel?': '什么时候出现，听到或感觉到了什么？',
+  'Are you supplying the part yourself?': '零件由您自己提供吗？',
+  'Yes, I have it': '是的，我有',
+  'No, please bring one': '没有，请带一个来',
+  'What brand are the brakes?': '刹车是什么品牌？',
+  'It is printed on the lever or the brake. It decides which pads, fluid and bleed kit we bring.':
+    '品牌印在刹车把手或刹车上，它决定我们带哪种刹车片、刹车油和排气工具。',
+  Other: '其他',
+  'Which model are they?': '是什么型号？',
+  'For example SRAM Code or Shimano SLX.': '例如 SRAM Code 或 Shimano SLX。',
+  'How do the brakes work?': '刹车是哪种类型？',
+  'Hydraulic brakes have a fluid-filled hose. Cable brakes have a thin steel wire.':
+    '液压刹车有一根充满油液的管子，线拉刹车则是一根细钢线。',
+  Hydraulic: '液压',
+  Cable: '线拉',
+  'Resin or metallic pads?': '树脂刹车片还是金属刹车片？',
+  'Resin is quieter. Metallic lasts longer. Skip this if you do not know.':
+    '树脂片更安静，金属片更耐用。不确定可以跳过。',
+  Resin: '树脂',
+  Metallic: '金属',
+  'What brakes does the bike have today?': '这辆车现在用的是哪种刹车？',
+  'Disc brakes': '碟刹',
+  'Rim brakes': '圈刹',
+  'What size is the tyre?': '轮胎是什么尺寸？',
+  'Printed on the side of the tyre, for example 29 x 2.1 or 700 x 28c.':
+    '印在轮胎侧面，例如 29 x 2.1 或 700 x 28c。',
+  'Does the tyre use a tube or run tubeless?': '轮胎用内胎还是无内胎？',
+  Tube: '有内胎',
+  Tubeless: '无内胎',
+  'Are you bringing the tyre yourself?': '轮胎由您自己带吗？',
+  'How many spokes are broken?': '断了几根辐条？',
+  'One spoke': '一根',
+  'Two spokes': '两根',
+  'Three or more': '三根或更多',
+  'What brand is the hub?': '花鼓是什么品牌？',
+  'The hub is the centre of the wheel. The name is usually printed on its body.':
+    '花鼓是车轮的中心，品牌名通常印在花鼓体上。',
+  'Are any spokes broken?': '有辐条断了吗？',
+  'If a spoke is broken, the right service is Spoke Replacement.':
+    '如果有辐条断了，正确的服务是辐条更换。',
+  'No, none are broken': '没有，都没断',
+  'Yes, at least one': '有，至少一根',
+  'How many speeds does the bike have?': '这辆车有几速？',
+  'Count the sprockets on the rear wheel.': '数一数后轮上的飞轮齿片数量。',
+  'Single speed': '单速',
+  '7 speeds or fewer': '7速或更少',
+  '8 speeds': '8速',
+  '9 speeds': '9速',
+  '10 speeds': '10速',
+  '11 speeds': '11速',
+  '12 speeds': '12速',
+  '13 speeds': '13速',
+  'What brand is the frame?': '车架是什么品牌？',
+  'Every frame has its own derailleur hanger. Add the model too if you know it.':
+    '每种车架都有自己专用的变速勾爪。如果知道型号也请一并填写。',
+  'Is the bottom bracket threaded or press-fit?': '五通是螺纹式还是压入式？',
+  'The bottom bracket is where the cranks meet the frame.': '五通位于曲柄与车架相连的位置。',
+  Threaded: '螺纹式',
+  'Press-fit': '压入式',
+  'How do the gears shift?': '变速是怎样操作的？',
+  'Electronic systems have a battery and no gear cables, for example Shimano Di2 or SRAM AXS.':
+    '电子变速系统带有电池，没有变速线，例如 Shimano Di2 或 SRAM AXS。',
+  Electronic: '电子',
+  'Front or rear derailleur?': '前变速器还是后变速器？',
+  Rear: '后变速器',
+  Front: '前变速器',
+  Both: '两者都要',
+  'Which cables need replacing?': '需要更换哪些线？',
+  'Brake cables': '刹车线',
+  'Gear cables': '变速线',
+  'Who makes the motor?': '马达是哪家厂商的？',
+  'The logo is on the motor, near the pedals.': '品牌标志在马达上，靠近脚踏的位置。',
+  'Brose or Specialized': 'Brose 或 Specialized',
+  'Do you have the motor app on your phone?': '手机里装了马达的应用程序吗？',
+  'For example Bosch eBike Flow or Shimano E-TUBE Project.':
+    '例如 Bosch eBike Flow 或 Shimano E-TUBE Project。',
+  'Yes, it is installed': '是的，已安装',
+  'No, I do not have it': '没有安装',
+  'What brand is the suspension?': '避震是什么品牌？',
+  'The name is printed on the fork leg or the shock body.': '品牌名印在前叉腿或避震器本体上。',
+  'Which model is it?': '是什么型号？',
+  'For example Fox 34 or RockShox Pike.': '例如 Fox 34 或 RockShox Pike。',
+  'What year is it?': '是哪一年的款式？',
+  'Roughly is fine. It is often on a sticker on the fork leg.':
+    '大概就行。通常贴在前叉腿的贴纸上。',
+  'Is it the fork or the rear shock?': '是前叉还是后避震？',
+  Fork: '前叉',
+  'Rear shock': '后避震',
+  'Are you fitting a new handlebar or refitting your current one?':
+    '是安装新车把，还是重新安装现有的车把？',
+  'A new one': '新的',
+  'My current one': '现有的这个',
+  'What is the headset doing?': '头碗出现了什么情况？',
+  'Feels loose or knocks': '松动或有撞击声',
+  'Feels rough or notchy': '转动粗糙或有卡顿',
+  'Just due for a service': '只是该保养了',
+  'What would you like to improve?': '您想改善什么？',
+  'Comfort on the saddle': '坐垫的舒适度',
+  'Knee or back pain': '膝盖或背部疼痛',
+  'A general setup': '常规调校',
+  'What would you like us to install?': '您想让我们安装什么？',
+  Rack: '货架',
+  Mudguards: '挡泥板',
+  Lights: '车灯',
+  'Bottle cage': '水壶架',
+  Pedals: '脚踏',
+  'Something else': '其他',
+  'Is the bike still in its box?': '车还在包装箱里吗？',
+  'Yes, it is still boxed': '是的，还在箱子里',
+  'No, it is out of the box': '不是，已经拆箱了',
+  'Are all the parts there?': '零件都齐全吗？',
+  'Yes, everything is there': '是的，都齐全',
+  'No, something is missing': '不，缺了一些',
+  // Triage de la reserva, paso 1: el encabezado del panel y el aviso de la cinta.
+  'Help us bring the right part': '帮助我们带上合适的零件',
+  'Optional. Skip anything you are not sure about.': '可选填。不确定的可以跳过。',
+  'The bar tape we fit comes in black.': '我们安装的车把带为黑色。',
+  // La foto del triage. 'Remove photo' ya esta mas arriba (la resena lo usa de
+  // aria-label) y una clave repetida hace fallar scripts/i18n-check.mjs.
+  'Add a photo of your bike': '添加一张您自行车的照片',
+  'It is how the mechanic knows which parts to bring before he heads out.':
+    '这样技师出车前就知道该带上哪个零件。',
+  'Take a photo': '拍一张照片',
+  'That photo is too big to send. Your booking is not affected.':
+    '这张照片太大，无法发送。您的预约不受影响。',
+  'We could not read that photo. Your booking is not affected.':
+    '我们无法读取这张照片。您的预约不受影响。',
+  // The parts price list (js/parts-prices.js), 25-oct-2026.
+  'Parts prices': '零件价格',
+  'Final prices, fitted by your mechanic.': '最终价格，由您的技师安装。',
+  'Search parts': '搜索零件',
+  'Your mechanic shows you the part and its price before fitting it - nothing goes on without your OK.':
+    '技师会在安装前向您展示零件及其价格 - 未经您同意，不会安装任何零件。',
+  'No parts match your search.': '没有与您的搜索匹配的零件。',
+  'Loading prices...': '正在加载价格...',
+  'The price list could not be loaded right now. Your mechanic will still show you every price before fitting anything.':
+    '目前无法加载价格表。技师仍会在安装任何零件前向您出示每项价格。',
+  'Parts are quoted on the spot - your mechanic tells you the price before fitting anything.':
+    '零件现场报价 - 技师会在安装任何零件前告诉您价格。',
+  'Parts are extra if your bike needs any - you approve each one first.':
+    '如果您的自行车需要零件，零件费用另计 - 每个零件都需您先批准。',
+  'See parts prices': '查看零件价格',
+  // Tracking: the finish once the mechanic is there (26-oct-2026).
+  '🔧 Service in progress': '🔧 服务进行中',
+  'Should be done around': '预计完成时间约为',
+  'Done around FINISH': '预计 FINISH 完成',
+  // The phone home, redesigned (3-nov-2026).
+  'Visit fee, from': '上门费起价',
+  '{n} Google review': '{n} 条谷歌评价',
+  '{n} Google reviews': '{n} 条谷歌评价',
+  'Favourite jobs: truing and building wheels.': '最喜欢的工作：校正和组装车轮。',
+  'AI check · free': 'AI 检查 · 免费',
+  "Tell us what's happening. Our AI suggests the right service and its price.":
+    '告诉我们出了什么问题。我们的 AI 会推荐合适的服务及其价格。',
+  'e.g. The gears slip when I pedal hard': '例如：用力踩踏时变速会跳档',
+  'Describe the problem first.': '请先描述问题。',
+  'Suggest a service': '推荐服务',
+  'Nothing is booked until you choose.': '在您选择之前不会预订任何服务。',
+  'Do you come to my suburb?': '你们会来我所在的区域吗？',
+  'Same-day within about 45 minutes of our Northern Beaches base: Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, by arrangement.':
+    '距我们北部海滩基地约 45 分钟车程内可当天上门：北部海滩、北岸、CBD、内西区和东区。更远的地方，如 Hornsby，需提前安排。',
+  'Suburb or postcode': '区域或邮编',
+  'e.g. Manly or 2095': '例如：Manly 或 2095',
+  'Check fee': '查询费用',
+  'Good to know': '须知',
+  'Visit & diagnosis fee': '上门检查费',
+  'From $35, depending on your suburb.': '从 $35 起，视区域而定。',
+  'Parts are extra': '零件费用另计',
+  'Charged separately unless stated.': '除另有说明外，单独收费。',
+  'NSW public holidays +20%': '新南威尔士州公共假日 +20%',
+  'Saturday is normal price.': '周六按正常价格计算。',
+  'Talk to Dr. Bike directly': '直接联系 Dr. Bike',
+  'Message on WhatsApp': '通过 WhatsApp 留言',
+  // drbikesydney.com.au/reviews (reviews.html, js/reviews-page.js), 2026-11-20.
+  'Customer reviews': '客户评价',
+  'What Sydney riders say about our mobile bike repairs.': '悉尼骑行者对我们上门修车服务的评价。',
+  'Write a review': '写评价',
+  'No account needed. Your review shows with your first name and last initial.':
+    '无需注册账户。您的评价将显示您的名字和姓氏首字母。',
+  'Your rating': '您的评分',
+  '(optional, up to 6)': '（可选，最多 6 张）',
+  'Add photos': '添加照片',
+  'Photos appear with your review.': '照片将与您的评价一同显示。',
+  'Only Dr. Bike sees it, so we can reply. Never shown on the page.':
+    '仅 Dr. Bike 可见，方便我们回复您。不会在页面上显示。',
+  'Post review': '发布评价',
+  'Your review is live on this page.': '您的评价已在本页发布。',
+  'Some photos could not be uploaded, so the review went up without them.':
+    '部分照片未能上传，评价已在没有这些照片的情况下发布。',
+  'All reviews': '全部评价',
+  'Loading reviews...': '正在加载评价...',
+  'Earlier reviews, first posted on our Google profile': '早前的评价，最初发布于我们的 Google 主页',
+  Privacy: '隐私',
+  'Dr. Bike Sydney home': 'Dr. Bike Sydney 首页',
+  'e.g. Sarah Miller': '例如：Sarah Miller',
+  'How was the service? What did we fix?': '服务如何？我们修了什么？',
+  'Open photo': '打开照片',
+  'Close photo': '关闭照片',
+  Okay: '一般',
+  'Verified booking': '已验证预约',
+  'Could not load the reviews. Please refresh the page.': '无法加载评价，请刷新页面。',
+  'No reviews here yet': '这里还没有评价',
+  'Be the first to write one.': '成为第一个写评价的人。',
+  'Up to 6 photos, please.': '最多 6 张照片。',
+  'That photo could not be read. Please try another.': '无法读取该照片，请换一张试试。',
+  'Please choose from 1 to 5 stars.': '请选择 1 到 5 颗星。',
+  'Please add your name.': '请填写您的名字。',
+  'Please write a few words about the service.': '请简单写几句关于服务的评价。',
+  'Posting...': '正在发布...',
+  'Connection error. Please try again.': '连接错误，请重试。',
+  '{n} review': '{n} 条评价',
+  '{n} reviews': '{n} 条评价',
+  '1 out of 5 stars': '1 星（满分 5 星）',
+  '2 out of 5 stars': '2 星（满分 5 星）',
+  '3 out of 5 stars': '3 星（满分 5 星）',
+  '4 out of 5 stars': '4 星（满分 5 星）',
+  '5 out of 5 stars': '5 星（满分 5 星）',
+  '1 star': '1 星',
+  '2 stars': '2 星',
+  '3 stars': '3 星',
+  '4 stars': '4 星',
+  '5 stars': '5 星',
+  'Please leave links out of your review.': '请不要在评价中包含链接。',
+  'That name is too long.': '名字太长了。',
+  'Please keep it under 1000 characters.': '请控制在 1000 字以内。',
+  'That email does not look right.': '该邮箱地址似乎不正确。',
+  'One of the photos could not be read. Please try another.': '有一张照片无法读取，请换一张试试。',
+  'The security check did not pass. Please try again.': '安全验证未通过，请重试。',
+  'You have already left reviews today. Thank you!': '您今天已经发表过评价了，谢谢！',
+  'Reviews are not open yet. Please try again later.': '评价功能尚未开放，请稍后再试。',
+  'Your review could not be saved. Please try again.': '您的评价未能保存，请重试。',
+  'Too many requests. Please slow down.': '请求过多，请稍候。',
+  'Read all reviews': '查看全部评价',
 };

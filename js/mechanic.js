@@ -100,6 +100,15 @@ document.addEventListener('click', (e) => {
     case 'parts-step':
       partsStep(id, parseInt(el.dataset.delta));
       break;
+    case 'pp-size':
+      setPPFilter('size', el.dataset.value);
+      break;
+    case 'pp-valve':
+      setPPFilter('valve', el.dataset.value);
+      break;
+    case 'pp-clear':
+      clearPPFilters();
+      break;
     case 'close-history-modal':
       document.getElementById('history-modal')?.remove();
       break;
@@ -768,6 +777,7 @@ async function load() {
       membership_plan: b.client_membership_plan || null,
       membership_status: b.client_membership_status || null,
       has_card_on_file: !!b.client_has_card_on_file,
+      duration_max: b.duration_max ?? null,
     }));
     jobs = mapped;
     try {
@@ -883,7 +893,7 @@ function alert2(j) {
     'position:fixed;top:80px;left:16px;right:16px;background:var(--green);color:#fff;border-radius:14px;padding:16px 20px;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,.3);cursor:pointer';
   // service_name is NOT a safe string. api/stripe-webhook.js falls back to the
   // browser-supplied bk_service_name metadata when the service row is missing,
-  // so an attacker who books once ($25 call-out) can store markup in it. The
+  // so an attacker who books once (one visit fee) can store markup in it. The
   // suburb next to it was already escaped; this one was not.
   d.innerHTML = `<b>🔔 New booking!</b><br><span style="font-size:13px;opacity:.85">${esc(j.service_name)} · ${esc(j.suburb)} · $${esc(j.service_price)}</span>`;
   d.onclick = () => d.remove();
@@ -1060,9 +1070,19 @@ const MEMBERSHIP_BADGE = {
   vip: { label: 'VIP member · 15%+5% off', color: 'var(--purple)' },
 };
 
+// When a job should be done: its start plus the service's longest duration,
+// "09:00" + 90 -> "10:30" (Diego, 26-oct-2026). '' when either is unknown.
+function jobEnd(time, durationMax) {
+  const m = String(time || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m || !(Number(durationMax) > 0)) return '';
+  const end = Number(m[1]) * 60 + Number(m[2]) + Number(durationMax);
+  return `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+}
+
 function card(j) {
   const today = new Date().toISOString().split('T')[0];
-  const t = j.time ? j.time.substring(0, 5) : '';
+  const end = jobEnd(j.time, j.duration_max);
+  const t = j.time ? j.time.substring(0, 5) + (end ? '-' + end : '') : '';
   const d = j.date
     ? new Date(j.date + 'T00:00:00').toLocaleDateString('en-AU', {
         weekday: 'short',
@@ -1837,6 +1857,9 @@ const CATEGORY_META = {
   suspension: { label: 'Suspension', icon: '🏔️', color: 'var(--cyan)' },
   lubrication: { label: 'Lubrication', icon: '🧴', color: 'var(--green)' },
   general: { label: 'General', icon: '🔨', color: 'var(--gray)' },
+  // 🚲, not 🛞: the wheel emoji is Unicode 14 (2021) and older Android phones
+  // draw it as an empty box.
+  tubes: { label: 'Tubes', icon: '🚲', color: 'var(--green)' },
 };
 function catMeta(cat) {
   const key = String(cat || '')
@@ -1862,6 +1885,10 @@ async function openPartsPicker() {
         <div style="font-size:13px;color:var(--gray)"><span id="pp-count">0</span> selected · stock deducts on complete</div>
       </div>
     </div>
+    <div id="pp-filters" style="flex-shrink:0;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--white);display:none;flex-direction:column;gap:8px">
+      <input id="pp-search" type="search" autocomplete="off" placeholder="Search parts" aria-label="Search parts" style="width:100%;min-height:44px;padding:0 12px;border:1.5px solid var(--border);border-radius:10px;font-size:15px;font-family:var(--sans);color:var(--navy);background:var(--white)">
+      <div id="pp-chips" style="display:flex;flex-direction:column;gap:6px"></div>
+    </div>
     <div id="pp-list" style="flex:1;overflow-y:auto;padding:14px 16px;background:var(--off)">
       <div style="text-align:center;color:var(--gray);font-size:13px;padding:30px">Loading parts...</div>
     </div>
@@ -1870,6 +1897,11 @@ async function openPartsPicker() {
       <button data-action="confirm-parts" data-value="false" style="width:100%;padding:11px;background:none;border:1.5px solid var(--border);color:var(--navy);border-radius:10px;font-family:var(--sans);font-size:13px;font-weight:600;cursor:pointer">No parts used in this service</button>
     </div>`;
   document.body.appendChild(panel);
+  _ppFilter = { size: null, valve: null, q: '' };
+  panel.querySelector('#pp-search').addEventListener('input', (e) => {
+    _ppFilter.q = e.target.value;
+    renderPPList();
+  });
 
   const stored = JSON.parse(localStorage.getItem('drbike-mech') || '{}');
   let parts = [];
@@ -1888,6 +1920,23 @@ async function openPartsPicker() {
   renderPartsPicker(parts);
 }
 
+// Search and tube filters. 18 Duro tube variants differ only by size, valve and
+// width - picked from one long list, the wrong one is one tap away. The chips
+// narrow the list to the tubes that fit.
+let _ppFilter = { size: null, valve: null, q: '' };
+
+// '28"/29"' -> ['28', '29']: a 28/29 tube shows under the 29" chip too, it fits.
+function ppSizesOf(v) {
+  return String(v || '')
+    .replace(/"/g, '')
+    .split('/')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+function ppSizeLabel(s) {
+  return /^\d+(\.\d+)?$/.test(s) ? `${s}"` : s;
+}
+
 function renderPartsPicker(parts) {
   const list = document.getElementById('pp-list');
   if (!list) return;
@@ -1898,13 +1947,111 @@ function renderPartsPicker(parts) {
   }
   // Stash for stepper lookups
   window._ppParts = {};
+  parts.forEach((p) => (window._ppParts[p.id] = p));
+  window._ppAll = parts;
+  const filters = document.getElementById('pp-filters');
+  if (filters) filters.style.display = 'flex';
+  renderPPChips();
+  renderPPList();
+}
+
+function renderPPChips() {
+  const box = document.getElementById('pp-chips');
+  if (!box) return;
+  const tubes = (window._ppAll || []).filter((p) => p.wheel_size || p.valve_type);
+  if (!tubes.length) {
+    box.innerHTML = '';
+    return;
+  }
+  const sizes = [...new Set(tubes.flatMap((p) => ppSizesOf(p.wheel_size)))].sort(
+    (a, b) => parseFloat(a) - parseFloat(b)
+  );
+  const valves = [
+    ...new Set(tubes.map((p) => String(p.valve_type || '').toLowerCase()).filter(Boolean)),
+  ].sort();
+  const chip = (action, value, label, on) =>
+    `<button data-action="${action}" data-value="${esc(value)}" aria-pressed="${on}" style="flex-shrink:0;min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid ${on ? 'var(--blue)' : 'var(--border)'};background:${on ? 'var(--blue-lt)' : 'var(--white)'};color:${on ? 'var(--blue-text)' : 'var(--navy)'};font-size:13px;font-weight:600;font-family:var(--sans);cursor:pointer;white-space:nowrap">${esc(label)}</button>`;
+  // The label stays put; only the chips scroll sideways.
+  const row = (title, chips) =>
+    `<div style="display:flex;align-items:center;gap:6px" role="group" aria-label="${esc(title)}">
+      <span style="flex-shrink:0;font-size:11px;font-weight:600;color:var(--gray);text-transform:uppercase;letter-spacing:.04em;min-width:44px">${esc(title)}</span>
+      <div style="display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-width:0">${chips.join('')}</div>
+    </div>`;
+  box.innerHTML =
+    (sizes.length
+      ? row('Size', [
+          chip('pp-size', '', 'All', !_ppFilter.size),
+          ...sizes.map((s) => chip('pp-size', s, ppSizeLabel(s), _ppFilter.size === s)),
+        ])
+      : '') +
+    (valves.length
+      ? row('Valve', [
+          chip('pp-valve', '', 'All', !_ppFilter.valve),
+          ...valves.map((v) =>
+            chip('pp-valve', v, v.charAt(0).toUpperCase() + v.slice(1), _ppFilter.valve === v)
+          ),
+        ])
+      : '');
+}
+
+function setPPFilter(key, value) {
+  _ppFilter[key] = value || null;
+  renderPPChips();
+  // Redrawing the row scrolls it back to the start; keep the picked chip in
+  // view (29" or 700C sit past the right edge of a phone).
+  document
+    .querySelector(`[data-action="pp-${key}"][aria-pressed="true"]`)
+    ?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  renderPPList();
+}
+
+function clearPPFilters() {
+  _ppFilter = { size: null, valve: null, q: '' };
+  const s = document.getElementById('pp-search');
+  if (s) s.value = '';
+  renderPPChips();
+  renderPPList();
+}
+
+function renderPPList() {
+  const list = document.getElementById('pp-list');
+  if (!list) return;
+  const q = _ppFilter.q.trim().toLowerCase();
+  const tubeFilter = _ppFilter.size || _ppFilter.valve;
+  const shown = (window._ppAll || []).filter((p) => {
+    if (
+      q &&
+      !String(p.name || '')
+        .toLowerCase()
+        .includes(q)
+    )
+      return false;
+    // A size/valve filter is a tube search: parts with no size or valve go.
+    if (_ppFilter.size && !ppSizesOf(p.wheel_size).includes(_ppFilter.size)) return false;
+    if (_ppFilter.valve && String(p.valve_type || '').toLowerCase() !== _ppFilter.valve)
+      return false;
+    return true;
+  });
+  if (!shown.length) {
+    list.innerHTML = `<div style="text-align:center;padding:40px 20px;color:var(--gray)">
+      <div style="font-size:15px;font-weight:600;color:var(--navy)">No parts match</div>
+      <div style="font-size:13px;margin-top:4px">Try another size or valve, or clear the filters.</div>
+      <button data-action="pp-clear" style="margin-top:14px;min-height:44px;padding:0 18px;background:var(--white);border:1.5px solid var(--border);border-radius:10px;font-size:13px;font-weight:600;color:var(--navy);font-family:var(--sans);cursor:pointer">Clear filters</button>
+    </div>`;
+    return;
+  }
   const byCat = {};
-  parts.forEach((p) => {
-    window._ppParts[p.id] = p;
+  shown.forEach((p) => {
     const k = String(p.category || 'Other');
     (byCat[k] = byCat[k] || []).push(p);
   });
-  let html = '';
+  let html =
+    tubeFilter || q
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;font-size:13px;color:var(--gray)">
+          <span>${shown.length} part${shown.length === 1 ? '' : 's'} match</span>
+          <button data-action="pp-clear" style="min-height:44px;padding:0 4px;background:none;border:none;color:var(--blue-text);font-size:13px;font-weight:600;font-family:var(--sans);cursor:pointer">Show all parts</button>
+        </div>`
+      : '';
   Object.keys(byCat)
     .sort()
     .forEach((cat) => {
@@ -1917,15 +2064,17 @@ function renderPartsPicker(parts) {
       byCat[cat].forEach((p) => {
         const qty = _partsUsed[p.id]?.qty || 0;
         const low = (p.stock || 0) <= (p.min_stock || 0);
-        html += `<div id="pp-row-${p.id}" style="display:flex;align-items:center;gap:10px;background:var(--white);border:1px solid ${qty > 0 ? m.color : 'var(--border)'};border-left:3px solid ${m.color};border-radius:10px;padding:11px 12px;margin-bottom:7px">
+        const hasPrice = p.sell_price !== null && p.sell_price !== undefined;
+        const price = hasPrice ? `$${Number(p.sell_price).toFixed(2)}` : 'No price';
+        html += `<div id="pp-row-${p.id}" style="display:flex;align-items:center;gap:10px;background:var(--white);border:1px solid ${qty > 0 ? m.color : 'var(--border)'};border-left:3px solid ${m.color};border-radius:10px;padding:10px 12px;margin-bottom:7px">
         <div style="flex:1;min-width:0">
           <div style="font-size:13px;font-weight:600;color:var(--navy)">${esc(p.name)}</div>
-          <div style="font-size:11px;color:${low ? 'var(--red)' : 'var(--gray)'};margin-top:2px">${low ? 'Low stock — ' : ''}${p.stock || 0} in stock</div>
+          <div style="font-size:12px;margin-top:2px;color:var(--gray)"><strong style="color:var(--navy)">${price}</strong> · <span style="color:${low ? 'var(--red)' : 'var(--gray)'}">${low ? 'Low stock — ' : ''}${p.stock || 0} in stock</span></div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-          <button data-action="parts-step" data-id="${p.id}" data-delta="-1" style="background:var(--off);border:1px solid var(--border);border-radius:7px;width:32px;height:32px;font-size:18px;cursor:pointer;font-weight:700;color:var(--navy)">−</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+          <button data-action="parts-step" data-id="${p.id}" data-delta="-1" aria-label="One less ${esc(p.name)}" style="background:var(--off);border:1px solid var(--border);border-radius:8px;width:44px;height:44px;font-size:18px;cursor:pointer;font-weight:700;color:var(--navy)">−</button>
           <span id="pp-qty-${p.id}" style="font-size:15px;font-weight:700;min-width:22px;text-align:center;color:${qty > 0 ? m.color : 'var(--navy)'}">${qty}</span>
-          <button data-action="parts-step" data-id="${p.id}" data-delta="1" style="background:var(--off);border:1px solid var(--border);border-radius:7px;width:32px;height:32px;font-size:18px;cursor:pointer;font-weight:700;color:var(--navy)">+</button>
+          <button data-action="parts-step" data-id="${p.id}" data-delta="1" aria-label="One more ${esc(p.name)}" style="background:var(--off);border:1px solid var(--border);border-radius:8px;width:44px;height:44px;font-size:18px;cursor:pointer;font-weight:700;color:var(--navy)">+</button>
         </div>
       </div>`;
       });
@@ -2162,13 +2311,57 @@ function safeImageUpload(file) {
   return { ok: true, ext, contentType: ALLOWED[ext] };
 }
 
+// A phone photo is 3-5 MB, and every time a client, the invoice email or the
+// admin opens it, Supabase counts it against the plan's transfer quota - the
+// project was in a grace period for exactly that on 03-oct-2026 (PR #467, the
+// mechanic profile photo). So two re-encoded JPEGs go up instead: the photo at
+// 1600px, plenty for any screen and for a client to zoom in, and a 400px copy
+// for the Admin > Photos tiles (api/_job-photos.js thumbPathOf).
+const JOB_PHOTO_MAX_SIDE = 1600;
+const JOB_THUMB_MAX_SIDE = 400;
+const JOB_PHOTO_QUALITY = 0.82;
+
+async function shrinkJobPhoto(file, maxSide) {
+  try {
+    // window. delante, como en admin.js: el linter no tiene createImageBitmap
+    // entre sus globales de script clasico.
+    const bitmap = await window.createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    return await new Promise((res) => canvas.toBlob(res, 'image/jpeg', JOB_PHOTO_QUALITY));
+  } catch (e) {
+    console.warn('Could not shrink the photo - uploading the original:', e.message);
+    return null;
+  }
+}
+
+// What actually goes up: { body, thumb, ext, contentType }. If the phone
+// cannot decode the photo, the original goes up as before and with no small
+// copy - a big photo is a cost problem, a lost one is a job with no proof. The
+// extension and type still never come from the file: a JPEG of our own, or
+// kind's (safeImageUpload).
+async function prepareJobPhoto(file, kind) {
+  const smaller = await shrinkJobPhoto(file, JOB_PHOTO_MAX_SIDE);
+  const thumb = smaller ? await shrinkJobPhoto(file, JOB_THUMB_MAX_SIDE) : null;
+  // Re-encoding a photo that was already small can make it bigger: then the
+  // original stays, and only the small copy is new.
+  const useSmaller = !!smaller && smaller.size < file.size;
+  const ext = useSmaller ? 'jpg' : kind.ext;
+  const contentType = useSmaller ? 'image/jpeg' : kind.contentType;
+  return { body: useSmaller ? smaller : file, thumb, ext, contentType };
+}
+
 // The private bucket first (api/_job-photos.js): the server hands out a
 // one-time upload URL for this job only, and what gets stored is a reference
 // that is signed each time someone who may see the job opens it. Returns that
 // reference, or null when the private upload is not available - until the
 // bucket is created in Supabase that is every time, and the caller falls back
 // to the public bucket exactly as before.
-async function uploadPrivateJobPhoto(bookingId, file, which, kind) {
+async function uploadPrivateJobPhoto(bookingId, photo, which) {
   const stored = JSON.parse(localStorage.getItem('drbike-mech') || '{}');
   try {
     const r = await fetch('/api/auth', {
@@ -2179,21 +2372,32 @@ async function uploadPrivateJobPhoto(bookingId, file, which, kind) {
         token: stored.token || '',
         booking_id: bookingId,
         kind: which,
-        ext: kind.ext,
+        ext: photo.ext,
+        thumb: !!photo.thumb,
       }),
     });
     if (!r.ok) return null;
     const up = await r.json();
-    // Re-wrapped so the stored type is the one chosen from the list: for a
-    // File, supabase-js sends multipart and the part carries file.type, the
+    // Re-wrapped so the stored type is the one chosen above: for a File,
+    // supabase-js sends multipart and the part carries file.type, the
     // browser's claim, whatever `contentType` says.
-    const body = new Blob([file], { type: kind.contentType });
+    const body = new Blob([photo.body], { type: photo.contentType });
     const { error } = await sb.storage
       .from(up.bucket)
-      .uploadToSignedUrl(up.path, up.token, body, { contentType: kind.contentType });
+      .uploadToSignedUrl(up.path, up.token, body, { contentType: photo.contentType });
     if (error) {
       console.warn('Private photo upload failed - using the public bucket:', error.message);
       return null;
+    }
+    // The small copy is a nicety: if it does not go up, the gallery tile
+    // loads the full photo. Never a reason to fail the job photo.
+    if (photo.thumb && up.thumb_token) {
+      const t = await sb.storage
+        .from(up.bucket)
+        .uploadToSignedUrl(up.thumb_path, up.thumb_token, photo.thumb, {
+          contentType: 'image/jpeg',
+        });
+      if (t.error) console.warn('Thumbnail upload failed:', t.error.message);
     }
     return up.ref;
   } catch (e) {
@@ -2210,12 +2414,13 @@ async function uploadPhoto(bookingId, file, type) {
     return null;
   }
   try {
-    const ref = await uploadPrivateJobPhoto(bookingId, file, type, kind);
+    const photo = await prepareJobPhoto(file, kind);
+    const ref = await uploadPrivateJobPhoto(bookingId, photo, type);
     if (ref) return ref;
-    const path = `jobs/${bookingId}/${type}_${Date.now()}.${kind.ext}`;
+    const path = `jobs/${bookingId}/${type}_${Date.now()}.${photo.ext}`;
     const { data, error } = await sb.storage
       .from('job-photos')
-      .upload(path, file, { upsert: true, contentType: kind.contentType });
+      .upload(path, photo.body, { upsert: true, contentType: photo.contentType });
     if (error) {
       console.warn('Photo upload error:', error.message);
       return null;
@@ -2653,10 +2858,12 @@ async function updateQty(id, delta, btn) {
   const el = document.getElementById('qty-' + id);
   if (!el) return;
   const current = parseInt(el.textContent);
-  const newQty = Math.max(0, current + delta);
-  el.textContent = newQty;
+  el.textContent = Math.max(0, current + delta);
   try {
     const stored = JSON.parse(localStorage.getItem('drbike-mech') || '{}');
+    // Sends the change, not the number on screen: the screen may be stale
+    // (another mechanic used one meanwhile), and the server records the change
+    // in the stock history. It answers with the real count, which is shown.
     const r = await fetch('/api/auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2664,11 +2871,14 @@ async function updateQty(id, delta, btn) {
         role: 'mechanic-parts-update',
         token: stored.token || '',
         id,
-        stock: newQty,
+        delta,
       }),
     });
     if (!r.ok) throw new Error('update failed');
+    const d = await r.json().catch(() => ({}));
+    if (Number.isFinite(d.stock)) el.textContent = d.stock;
   } catch (e) {
+    console.warn('[stock] update failed:', e.message);
     el.textContent = current;
   }
 }
@@ -3136,7 +3346,7 @@ function renderAgenda() {
         .forEach((j) => {
           const color = stColors[j.status] || 'var(--gray)';
           html += `<div style="display:flex;gap:10px;margin-bottom:8px;align-items:flex-start">
-          <div style="width:52px;font-size:11px;color:var(--gray-lt);padding-top:10px;flex-shrink:0;text-align:right">${j.time || '—'}</div>
+          <div style="width:52px;font-size:11px;color:var(--gray-lt);padding-top:10px;flex-shrink:0;text-align:right">${j.time ? j.time.substring(0, 5) : '—'}${jobEnd(j.time, j.duration_max) ? `<br>${jobEnd(j.time, j.duration_max)}` : ''}</div>
           <div style="flex:1;background:${color}12;border-left:3px solid ${color};border-radius:0 8px 8px 0;padding:10px 12px;cursor:pointer" data-action="open-mech-chat" data-id="${j.id}">
             <div style="font-size:13px;font-weight:600;color:var(--navy)">${esc(j.service)}</div>
             <div style="font-size:13px;color:var(--gray);margin-top:2px">${esc(j.client)} · ${esc(j.suburb || j.address || '—')}</div>
@@ -3284,12 +3494,13 @@ async function sendMechPhoto() {
     toast(kind.reason);
     return;
   }
-  let url = await uploadPrivateJobPhoto(mechChatBookingId, file, 'chat', kind);
+  const photo = await prepareJobPhoto(file, kind);
+  let url = await uploadPrivateJobPhoto(mechChatBookingId, photo, 'chat');
   if (!url) {
-    const path = `chat/${mechChatBookingId}/${Date.now()}.${kind.ext}`;
+    const path = `chat/${mechChatBookingId}/${Date.now()}.${photo.ext}`;
     const { data, error } = await sb.storage
       .from('job-photos')
-      .upload(path, file, { contentType: kind.contentType, upsert: false });
+      .upload(path, photo.body, { contentType: photo.contentType, upsert: false });
     if (error) {
       toast('Upload failed');
       return;

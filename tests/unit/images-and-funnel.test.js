@@ -42,9 +42,12 @@ describe('ninguna imagen hace saltar la pagina', () => {
   it('y son las dimensiones reales del archivo', () => {
     const REAL = {
       'images/logo-db.png': [600, 423],
-      'images/hero-van.webp': [1672, 941],
-      'images/mechanic-working.webp': [1122, 1402],
+      'images/diego-peredo.webp': [168, 168],
     };
+    // Las 13 del carrusel de la portada: todas recortadas a 1000x750.
+    for (const f of fs.readdirSync(new URL('../../images/', import.meta.url))) {
+      if (/^hero-[a-z]+\.webp$/.test(f)) REAL['images/' + f] = [1000, 750];
+    }
     for (const page of PAGES) {
       for (const tag of imgs(read(page))) {
         const real = REAL[srcOf(tag)];
@@ -72,25 +75,96 @@ describe('lazy donde ayuda, eager donde estorbaria', () => {
 
   // `loading="lazy"` en algo que se ve al abrir la pagina lo RETRASA: el
   // navegador lo descubre mas tarde. El logo y el hero son lo primero que se
-  // ve.
+  // ve. En landing.html el hero lleva las fotos de Diego en carrusel desde el
+  // 2026-11-10: las dos fotos de una van eran hechas con IA, y Dr. Bike no
+  // tiene van.
   it('el hero y el logo cargan de inmediato', () => {
     for (const page of PAGES) {
       for (const tag of imgs(read(page))) {
         const src = srcOf(tag);
-        if (!/logo-db\.png|hero-van\.webp/.test(src)) continue;
+        // La primera del carrusel es eager solo en landing.html, donde esta al
+        // lado del titulo. En el celular queda debajo de los botones.
+        const heroPhoto = page === 'landing.html' && /hero-trail\.webp/.test(src);
+        if (!/logo-db\.png/.test(src) && !heroPhoto) continue;
         expect(tag, `${page} ${src}`).toMatch(/loading="eager"/);
       }
     }
   });
 
+  // La tarjeta de Diego estuvo en el hero del celular y se fue al pie, al lado
+  // de Facebook e Instagram (Diego, 2026-11-20): ahi abajo su foto es lazy.
+  it('index.html: la foto de Diego esta en el pie y no se baja al abrir', () => {
+    const html = read('index.html');
+    const footer = html.slice(html.indexOf('<footer class="lp-footer">'));
+    const tag = imgs(footer).find((t) => /diego-peredo\.webp/.test(t));
+    expect(tag, 'la tarjeta de Diego no esta en el pie').toBeTruthy();
+    expect(tag).toMatch(/loading="lazy"/);
+    const hero = html.slice(html.indexOf('<section class="hero">'), html.indexOf('</section>', html.indexOf('<section class="hero">')));
+    expect(hero).not.toContain('diego-peredo.webp');
+    expect(hero).not.toContain('hero-badge');
+  });
+
+  // Del carrusel de la portada, en landing.html solo la primera se ve al
+  // abrir: las otras no pueden competir con ella por la red. En index.html el
+  // carrusel queda debajo de los botones, fuera de la primera pantalla del
+  // celular, asi que ni la primera es eager. En las dos, desde la tercera ni
+  // siquiera llevan src: una <img> lazy transparente cuenta como visible y
+  // bajaria igual, y las 33 pesan unos 3 MB. js/hero-carousel.js las carga una
+  // antes de mostrarlas.
+  const slidesOf = (page) => imgs(read(page)).filter((t) => /hero-carousel__slide/.test(t));
+  it.each(['landing.html', 'index.html'])('%s: el carrusel de la portada carga solo lo que muestra', (page) => {
+    const slides = slidesOf(page);
+    expect(slides.length).toBe(33);
+    expect(srcOf(slides[0])).toBe('images/hero-trail.webp');
+    if (page === 'landing.html') expect(slides[0]).toMatch(/fetchpriority="high"/);
+    else expect(slides[0]).toMatch(/loading="lazy"/);
+    for (const t of slides.slice(1)) expect(t).toMatch(/loading="lazy"/);
+    for (const t of slides.slice(2)) {
+      expect(t).toMatch(/\bdata-src="images\/hero-[a-z]+\.webp"/);
+      expect(t).not.toMatch(/\ssrc="/);
+    }
+    // Cada archivo existe y ninguna foto se repite.
+    const files = slides.map(srcOf);
+    expect(new Set(files).size).toBe(files.length);
+    for (const f of files) expect(fs.existsSync(new URL('../../' + f, import.meta.url)), f).toBe(true);
+    // Solo la foto: ni un punto por foto (33 no caben en un celular) ni el
+    // contador "3 / 33", que Diego pidio sacar el 2026-11-20.
+    expect(read(page)).not.toContain('hero-carousel__count');
+    expect(read(page)).not.toContain('hero-carousel__dots');
+  });
+
+  it('el celular y el escritorio muestran las mismas fotos en el mismo orden', () => {
+    expect(slidesOf('index.html').map(srcOf)).toEqual(slidesOf('landing.html').map(srcOf));
+  });
+
+  // La flecha derecha del carrusel de landing.html no hizo nada en produccion
+  // el 2026-11-10: era #hero-next, y la linea "Next available" ya era
+  // #hero-next. getElementById devuelve el primero, asi que el listener quedo
+  // en esa linea. El test de entonces hacia click en
+  // getElementById('hero-next') - el mismo elemento equivocado - y pasaba.
+  it.each(PAGES)('%s: ningun id se repite', (page) => {
+    const html = read(page).replace(/<!--[\s\S]*?-->/g, '');
+    const ids = [...html.matchAll(/\sid="([^"$]+)"/g)].map((m) => m[1]);
+    const repeated = ids.filter((id, i) => ids.indexOf(id) !== i);
+    expect(repeated).toEqual([]);
+  });
+
+  it('el carrusel busca sus flechas adentro, no por id', () => {
+    const js = read('js/hero-carousel.js');
+    expect(js).toContain("root.querySelector('.hero-carousel__btn--next')");
+    expect(js).not.toMatch(/getElementById\('hero-(next|prev)'\)/);
+  });
+
+  // mechanic-working.webp era la de abajo en index.html hasta que se fue con
+  // la portada nueva; la foto de la resena de Aldana esta en el carrusel.
   it('y lo de mas abajo espera', () => {
-    const below = imgs(read('index.html')).filter((t) => /mechanic-working/.test(srcOf(t)));
+    const below = imgs(read('index.html')).filter((t) => /review-aldana/.test(srcOf(t)));
     expect(below.length).toBeGreaterThan(0);
     for (const t of below) expect(t).toMatch(/loading="lazy"/);
   });
 
   it('las imagenes grandes ya estan en formato moderno', () => {
-    // hero-van y mechanic-working son webp. logo-db.png es un PNG a proposito:
+    // Las fotos son webp. logo-db.png es un PNG a proposito:
     // lleva transparencia y lo usan el manifest y los iconos.
     for (const page of PAGES) {
       for (const tag of imgs(read(page))) {

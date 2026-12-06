@@ -18,8 +18,8 @@
   <meta property="og:description" content="为悉尼企业提供上门自行车车队维保服务。适用于配送车队、企业健康计划、租赁车队。现场服务，零停工。">
   <meta property="og:url" content="https://drbikesydney.com.au/zh/business">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="https://drbikesydney.com.au/images/hero-van.png">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"LocalBusiness","name":"Dr. Bike Sydney","description":"为悉尼企业提供上门自行车车队维保服务。","telephone":"+61433963250","email":"contact@drbikesydney.com.au","url":"https://drbikesydney.com.au","priceRange":"$$","openingHours":"Mo-Sa 08:00-18:00","areaServed":{"@type":"City","name":"Sydney"}}</script>
+  <meta property="og:image" content="https://drbikesydney.com.au/og-image.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"LocalBusiness","name":"Dr. Bike Sydney","description":"为悉尼企业提供上门自行车车队维保服务。","telephone":"+61433963250","email":"contact@drbikesydney.com.au","url":"https://drbikesydney.com.au","priceRange":"$$","openingHours":"Mo-Sa 08:00-17:00","areaServed":{"@type":"City","name":"Sydney"},"hasMap":"https://maps.google.com/?cid=5946764877006490248","sameAs":["https://www.instagram.com/drbike_au/","https://maps.google.com/?cid=5946764877006490248"]}</script>
   <script src="/js/consent.js"></script>
   <script type="text/plain" data-consent="analytics" async src="https://www.googletagmanager.com/gtag/js?id=G-GXYD68JXZW"></script>
   <script type="text/plain" data-consent="analytics">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-GXYD68JXZW');</script>
@@ -61,6 +61,14 @@
     .pricing-table tr:last-child td{border-bottom:none}
     .pricing-table tr:nth-child(even) td{background:#F7F8FA}
     .price-tag{font-weight:700;color:#0A58CA}
+    /* Four columns at 16px a side is 128px of padding alone: on a 360px phone
+       the Spanish table ran 35px past the screen until 3-nov-2026. The wrapper
+       is the fallback - if a column still can't fit, only the table scrolls. */
+    .table-wrap{overflow-x:auto}
+    @media (max-width:480px){
+      .pricing-table{font-size:13px}
+      .pricing-table th,.pricing-table td{padding:10px 8px}
+    }
     .contact-section{background:linear-gradient(135deg,#0D1F3C,#2563EB);color:#fff;padding:72px 24px;text-align:center}
     .contact-section h2{font-size:28px;font-weight:900;margin-bottom:12px}
     .contact-section p{font-size:15px;opacity:.85;margin-bottom:32px;max-width:480px;margin-left:auto;margin-right:auto}
@@ -94,17 +102,15 @@
 </div>
 
 <div class="stats">
-  <div class="stat"><div class="stat-num">2h</div><div class="stat-label">平均现场服务时长</div></div>
-  <div class="stat"><div class="stat-num">$0</div><div class="stat-label">运输费用</div></div>
-  <div class="stat"><div class="stat-num">5+</div><div class="stat-label">年经验</div></div>
-  <div class="stat"><div class="stat-num">100%</div><div class="stat-label">满意保证</div></div>
+  <div class="stat"><div class="stat-num">10</div><div class="stat-label">年经验</div></div>
+  <div class="stat"><div class="stat-num">14天</div><div class="stat-label">工艺保修</div></div>
 </div>
 
 <div class="section">
   <h2>为什么为您的车队选择 Dr. Bike？</h2>
   <p class="sub">管理自行车车队既耗时又费钱。我们帮您搞定所有物流——一通电话，我们就上门服务。</p>
   <div class="benefits">
-    <div class="benefit"><div class="icon">🚐</div><h3>现场服务</h3><p>我们装备齐全的服务车会开到您的场所。无需将自行车运往任何地方。</p></div>
+    <div class="benefit"><div class="icon">🛻</div><h3>现场服务</h3><p>我们的技师带着设备齐全的移动维修车间来到您的场所。无需将自行车运往任何地方。</p></div>
     <div class="benefit"><div class="icon">⚡</div><h3>零停工</h3><p>我们可同时维保多辆自行车。10 辆车的车队不到 3 小时即可完成。</p></div>
     <div class="benefit"><div class="icon">📋</div><h3>数字化服务报告</h3><p>每辆自行车都会生成数字化状态报告，在每次上门服务后通过邮件发送给您的负责人。</p></div>
     <div class="benefit"><div class="icon">🔧</div><h3>包含所有维修</h3><p>调校、刹车排气、换胎、变速调整——全部现场完成。</p></div>
@@ -130,22 +136,22 @@
 
 <div class="section">
   <h2>车队价格</h2>
-  <p class="sub">按数量计价——车辆越多，单车成本越低。所有价格均含 GST。</p>
-  <table class="pricing-table">
+  <p class="sub">非电动自行车按数量计价——车辆越多，单车成本越低。电动自行车另行定价，请联系我们获取报价。所有价格均含 GST。</p>
+  <div class="table-wrap"><table class="pricing-table">
     <thead><tr><th>车队规模</th><th>服务类型</th><th>单车价格</th><th>预估总价</th></tr></thead>
     <tbody>
-      <tr><td>1–4 辆</td><td>基础保养</td><td class="price-tag">$109</td><td>$109–$436</td></tr>
-      <tr><td>5–9 辆</td><td>基础保养</td><td class="price-tag">$95</td><td>$475–$855</td></tr>
-      <tr><td>10–19 辆</td><td>基础保养</td><td class="price-tag">$85</td><td>$850–$1,615</td></tr>
-      <tr><td>20+ 辆</td><td>定制报价</td><td class="price-tag">POA</td><td>联系我们</td></tr>
+      <tr><td>1–3 辆</td><td>基础保养</td><td class="price-tag">$119</td><td>$119–$357</td></tr>
+      <tr><td>4–8 辆</td><td>基础保养</td><td class="price-tag">$105</td><td>$420–$840</td></tr>
+      <tr><td>9–15 辆</td><td>基础保养</td><td class="price-tag">$95</td><td>$855–$1,425</td></tr>
+      <tr><td>16+ 辆</td><td>定制报价</td><td class="price-tag">POA</td><td>联系我们</td></tr>
       <tr><td colspan="4" style="background:#EEF3FC;color:#2563EB;font-size:13px;padding:10px 16px">📌 标准、中级和全面保养服务同样享有相应的批量折扣。可提供紧急上门服务。</td></tr>
     </tbody>
-  </table>
+  </table></div>
 </div>
 
 <div class="contact-section" id="contact">
   <h2>获取车队报价</h2>
-  <p>告诉我们您的车队情况，我们会在 2 个工作小时内回复您。</p>
+  <p>告诉我们您的车队情况，我们会在一个工作日内回复您。</p>
   <div class="contact-form">
     <div class="field"><label for="biz-name">企业名称 *</label><input type="text" id="biz-name" placeholder="例如 Acme Deliveries Pty Ltd"></div>
     <div class="field"><label for="biz-contact">联系人姓名 *</label><input type="text" id="biz-contact" placeholder="您的姓名"></div>
@@ -154,10 +160,10 @@
     <div class="field"><label for="biz-fleet">自行车数量 *</label>
       <select id="biz-fleet">
         <option value="">请选择车队规模</option>
-        <option value="1-4">1–4 辆</option>
-        <option value="5-9">5–9 辆</option>
-        <option value="10-19">10–19 辆</option>
-        <option value="20+">20+ 辆</option>
+        <option value="1-3">1–3 辆</option>
+        <option value="4-8">4–8 辆</option>
+        <option value="9-15">9–15 辆</option>
+        <option value="16+">16+ 辆</option>
       </select>
     </div>
     <div class="field"><label for="biz-freq">服务频率</label>
@@ -170,8 +176,14 @@
       </select>
     </div>
     <div class="field"><label>补充说明（可选）</label><textarea id="biz-notes" placeholder="自行车类型、地点、具体问题……"></textarea></div>
+    <!-- Cloudflare Turnstile: the server rejects an enquiry without its token -->
+    <div id="biz-turnstile" class="cf-turnstile" data-sitekey="0x4AAAAAAD46XeEV_Dvk2GA9"></div>
+    <!-- The 300px widget is wider than this card on a phone. The script tag
+         comes after this line so the size is set before the widget renders. -->
+    <script>if (innerWidth < 420) document.getElementById('biz-turnstile').dataset.size = 'compact';</script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     <button class="submit-btn" onclick="submitB2B()">发送咨询 →</button>
-    <div class="success-msg" id="success-msg">✅ 咨询已发送！我们会在 2 个工作小时内与您联系。</div>
+    <div class="success-msg" id="success-msg">✅ 咨询已发送！我们会在一个工作日内与您联系。</div>
   </div>
 </div>
 
@@ -179,7 +191,7 @@
   <p style="margin-bottom:12px">
     <a href="/">首页</a>
     <a href="/zh/business">企业服务</a>
-    <a href="/zh/bike-check">自行车安全检测</a>
+    <a href="/#book-service">预约服务</a>
     <a href="/cycling-map">骑行地图</a>
   </p>
   <p>© 2026 Dr. Bike Sydney · ABN 87 654 025 287 · <a href="mailto:contact@drbikesydney.com.au">contact@drbikesydney.com.au</a> · <a href="tel:+61433963250">0433 963 250</a></p>
@@ -192,25 +204,38 @@ async function submitB2B() {
   const email = document.getElementById('biz-email').value.trim();
   const fleet = document.getElementById('biz-fleet').value;
   if (!name || !contact || !email || !fleet) { alert('请填写所有必填字段。'); return; }
+  // The widget solves in the background on page load; the token lands in a
+  // hidden input inside its container.
+  const tokenInput = document.querySelector('#biz-turnstile input[name="cf-turnstile-response"]');
+  const token = tokenInput ? tokenInput.value : '';
+  if (!token) { alert('请稍等安全验证完成后再试一次。'); return; }
   const btn = document.querySelector('.submit-btn');
   btn.textContent = '发送中……'; btn.disabled = true;
   try {
-    await fetch('/api/send-b2b-inquiry', {
+    const resp = await fetch('/api/send-b2b-inquiry', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
+        'cf-turnstile-response': token,
         businessName: name, contactName: contact, email,
         phone: document.getElementById('biz-phone').value,
         fleetSize: fleet,
         frequency: document.getElementById('biz-freq').value,
-        notes: document.getElementById('biz-notes').value
+        notes: document.getElementById('biz-notes').value,
+        lang: document.documentElement.lang
       })
     });
+    // fetch only throws on a network error. Until 2026-11-02 a 403 fell
+    // through to the success message and the enquiry went nowhere.
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
     document.getElementById('success-msg').style.display = 'block';
     btn.style.display = 'none';
     if(window.gtag) gtag('event','generate_lead',{page:'business_form', fleet_size: fleet});
   } catch(e) {
+    console.error('[fleet] enquiry failed:', e.message);
     btn.textContent = '发送咨询 →'; btn.disabled = false;
+    // Turnstile tokens are single-use - refresh so a retry gets a new one
+    try { if (window.turnstile) turnstile.reset('#biz-turnstile'); } catch(e2) { console.warn('[turnstile] reset failed:', e2.message); }
     alert('出了点问题。请发邮件至 contact@drbikesydney.com.au');
   }
 }

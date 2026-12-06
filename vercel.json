@@ -11,6 +11,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/shop",
+      "destination": "/api/auth?role=shop"
+    },
+    {
       "source": "/api/send-b2b-inquiry",
       "destination": "/api/send-cron?type=b2b"
     },
@@ -103,12 +107,24 @@
       "destination": "/track.html"
     },
     {
-      "source": "/(bike-check|bondi|business|cbd|chatswood|cycling-map|eastern-suburbs|hills-district|hornsby|inner-west|manly|marrickville|mosman|newtown|north-shore|northern-beaches|parramatta|penrith|privacy|ryde|st-george|strathfield|surry-hills|sutherland-shire|terms)",
+      "source": "/reviews",
+      "destination": "/reviews.html"
+    },
+    {
+      "source": "/(bondi|business|cbd|chatswood|cycling-map|eastern-suburbs|hills-district|hornsby|inner-west|manly|marrickville|mosman|newtown|north-shore|northern-beaches|parramatta|penrith|privacy|ryde|st-george|strathfield|surry-hills|sutherland-shire|terms)",
       "destination": "/$1.html"
     },
     {
-      "source": "/(es|zh)/(bike-check|bondi|business|cbd|chatswood|eastern-suburbs|hills-district|hornsby|inner-west|manly|marrickville|mosman|newtown|north-shore|northern-beaches|parramatta|penrith|ryde|st-george|strathfield|surry-hills|sutherland-shire)",
+      "source": "/(es|zh)/(bondi|business|cbd|chatswood|eastern-suburbs|hills-district|hornsby|inner-west|manly|marrickville|mosman|newtown|north-shore|northern-beaches|parramatta|penrith|ryde|st-george|strathfield|surry-hills|sutherland-shire)",
       "destination": "/$1/$2.html"
+    },
+    {
+      "source": "/blog",
+      "destination": "/blog/index.html"
+    },
+    {
+      "source": "/(es|zh)/blog",
+      "destination": "/$1/blog/index.html"
     },
     {
       "source": "/blog/(best-bikes-for-sydney-commuting-2026|cycling-safety-tips-sydney-roads|electric-bike-laws-nsw-2026|how-to-choose-a-bike-mechanic-sydney|how-to-clean-your-bike-chain-sydney)",
@@ -386,6 +402,26 @@
     {
       "source": "/zh/:slug(parramatta|penrith|st-george|sutherland-shire).html",
       "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/:slug(bike-check)",
+      "destination": "/#book-service",
+      "permanent": true
+    },
+    {
+      "source": "/:slug(bike-check).html",
+      "destination": "/#book-service",
+      "permanent": true
+    },
+    {
+      "source": "/:lang(es|zh)/:slug(bike-check)",
+      "destination": "/#book-service",
+      "permanent": true
+    },
+    {
+      "source": "/:lang(es|zh)/:slug(bike-check).html",
+      "destination": "/#book-service",
       "permanent": true
     }
   ]

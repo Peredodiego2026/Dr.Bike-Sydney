@@ -12,7 +12,7 @@
 // overlay IS visible - it has size, it is painted, it is not display:none. The
 // only question that finds this bug is the one a finger asks: if I tap the
 // middle of this button, what receives the tap?
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 
 const goto = (page, path) => page.goto(path, { waitUntil: 'domcontentloaded' });
 
@@ -62,12 +62,41 @@ async function openTheDateStep(page) {
     return card ? card.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) : null;
   });
   if (!picked) throw new Error('no bookable service card on the list');
+  // A tap on a card used to jump straight to step 2. Now the service's optional
+  // triage questions unfold under it and Continue is what moves on. Waiting for
+  // either keeps this working on both sides of the deploy (this file runs
+  // against production by default): #triage-panel means "tap Continue",
+  // #cal-wrap means the tap already advanced by itself.
+  await page.waitForSelector('#cal-wrap, #triage-panel', { timeout: 30000 });
+  if (await page.locator('#triage-panel').count()) await page.locator('#s1-continue').click();
   // #cal-wrap only exists on step 2, so this is what says the click took.
   await page.waitForSelector('#cal-wrap', { timeout: 30000 });
   await page.waitForSelector('.screen.active .sticky-bottom .btn', { timeout: 30000 });
 }
 test.describe('the cookie card does not take taps meant for the app', () => {
   test.skip(({ isMobile }) => !isMobile, 'Mobile UA required - middleware serves index.html');
+
+  // Every question here is about the layout at rest, so the screens' entrance
+  // motion is switched off - through the app's own prefers-reduced-motion path
+  // (css/main.css drops slideInRight, js/router.js scrolls without 'smooth'),
+  // which changes nothing about where things end up.
+  //
+  // With motion on, this file failed now and then on Mobile Safari with "a tap
+  // lands on null" (16-oct, 24-oct). The 24-oct CI trace shows why: WebKit
+  // painted no frame for ~2s, the screen sat frozen half-way through its 250ms
+  // slide, and the router's smooth scrollIntoView onto that still-shifted
+  // screen had left the document scrolled 78px sideways. A position:fixed bar
+  // inside a transformed screen follows the screen, so the Continue button's
+  // centre was past the right edge of the 390px viewport - elementFromPoint
+  // answers null there. Nothing was over the button; the retry's screenshot,
+  // taken moments later, shows it clear of the card. Rebuilt on purpose in
+  // WebKit: slide frozen at 0-60ms + 78px -> null; at 120ms -> it "lands on
+  // DIV#drbike-consent", a false report of the very bug this file guards;
+  // reduced motion -> the button, every time.
+  //
+  // The bottom-nav test's wait below ("on screen and stopped moving") could not
+  // catch it: a frozen frame does not move.
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
   // Deliberately never answers the card: that is the state the bug lived in,
   // and the state a first-time visitor is in for their whole first session if
@@ -91,6 +120,23 @@ test.describe('the cookie card does not take taps meant for the app', () => {
   test('and neither does the bottom nav disappear under it', async ({ page }) => {
     await goto(page, '/');
     await page.waitForSelector('.screen.active .bottom-nav a', { timeout: 20000 });
+    // The tab exists before it is where it ends up: measured on production on
+    // 03-oct-2026, at the moment the selector appears the first tab sits 8067px
+    // down (the home screen still sliding in), and 100ms later at the bottom
+    // of the screen. Measuring then asked what is under a point off screen,
+    // got null, and failed 3 out of 3 with nothing wrong for a real visitor.
+    // So: wait until the tab is on screen and has stopped moving.
+    await page.waitForFunction(
+      () => {
+        const b = document.querySelector('.screen.active .bottom-nav a')?.getBoundingClientRect();
+        if (!b || b.bottom > innerHeight || b.top < 0) return false;
+        const settled = window.__navTop === b.top;
+        window.__navTop = b.top;
+        return settled;
+      },
+      null,
+      { polling: 100, timeout: 10000 }
+    );
     await expect(page.locator('#drbike-consent')).toHaveCount(1);
 
     const tab = await tapTarget(page, '.screen.active .bottom-nav a');

@@ -19,8 +19,22 @@
       // knows how to finish the flow (PASSWORD_RECOVERY in js/app.js), so when a
       // recovery token is present we simply stay here and let it.
       var isRecovery = /type=recovery|access_token=/.test(window.location.hash || '');
+      // La tienda de repuestos es la misma SPA en el telefono y en la
+      // computadora: la grilla pasa sola a cuatro columnas en pantalla ancha
+      // (css/shop.css). Sin esta excepcion, abrir #shop desde una computadora
+      // rebota a landing.html, que no tiene ninguna de estas pantallas.
+      // El hash NO sobrevive el salto desde landing.html: se midio en el
+      // navegador y al llegar aca window.location.hash viene vacio, asi que la
+      // excepcion nunca se cumplia. Por eso la ruta viaja en la query, que si
+      // sobrevive, y js/app.js la convierte en hash antes de que el router
+      // mire la URL.
+      var shopView = new URLSearchParams(window.location.search).get('view') || '';
+      var isShop =
+        /^(shop|shop-product|cart|shop-checkout)$/.test(shopView) ||
+        /^#(shop|shop-product|cart|shop-checkout)/.test(window.location.hash || '');
       if (
         !isRecovery &&
+        !isShop &&
         !/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
       ) {
         window.location.replace('/landing.html');
@@ -28,11 +42,35 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Dr. Bike Sydney</title>
+    <title>Mobile Bike Mechanic Sydney - We Come to You | Dr. Bike Sydney</title>
     <link rel="icon" href="/icon-512.svg?v=2" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png?v=2" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
-    <meta name="description" content="Mobile on-demand bicycle repair in Sydney. We come to you." />
+    <meta name="description" content="Professional mobile bicycle repair in Sydney. Dr. Bike Sydney comes to you - Inner West, Eastern Suburbs, CBD, North Shore, Manly & Northern Beaches. Book online in minutes." />
+    <!-- Google indexes this page, not landing.html: its crawler is a phone, and
+         middleware.js serves phones index.html at the same URL. So the title,
+         canonical and structured data have to be here too, identical to
+         landing.html's (Google's rule for dynamic serving). Until 25-oct-2026
+         this page had none of them. -->
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://drbikesydney.com.au" />
+    <meta property="og:title" content="Mobile Bike Mechanic Sydney | Dr. Bike Sydney" />
+    <meta property="og:description" content="We come to you, fully equipped. Book in minutes." />
+    <meta property="og:url" content="https://drbikesydney.com.au" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://drbikesydney.com.au/og-image.png" />
+    <meta property="og:locale" content="en_AU" />
+    <meta property="og:site_name" content="Dr. Bike Sydney" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Mobile Bike Mechanic Sydney | Dr. Bike Sydney" />
+    <meta name="twitter:description" content="We come to you, fully equipped. Book in minutes." />
+    <meta name="twitter:image" content="https://drbikesydney.com.au/og-image.png" />
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"LocalBusiness","name":"Dr. Bike Sydney","telephone":"+61433963250","email":"contact@drbikesydney.com.au","address":{"@type":"PostalAddress","addressLocality":"Sydney","addressRegion":"NSW","addressCountry":"AU"},"priceRange":"$$","openingHours":"Mo-Sa 08:00-17:00","url":"https://drbikesydney.com.au","description":"Professional mobile bicycle repair service in Sydney. We come to you, fully equipped.","areaServed":{"@type":"City","name":"Sydney"},"image":"https://drbikesydney.com.au/og-image.png","hasMap":"https://maps.google.com/?cid=5946764877006490248","sameAs":["https://www.instagram.com/drbike_au/","https://maps.google.com/?cid=5946764877006490248"],"hasOfferCatalog":{"@type":"OfferCatalog","name":"Bike Services","itemListElement":[{"@type":"Offer","itemOffered":{"@type":"Service","name":"Tune-Up","description":"Adjust brakes & gears, lube chain, safety check"},"price":"119","priceCurrency":"AUD","availability":"https://schema.org/InStock"},{"@type":"Offer","itemOffered":{"@type":"Service","name":"Standard Service","description":"Full tune-up + wheel true + drivetrain clean"},"price":"159","priceCurrency":"AUD","availability":"https://schema.org/InStock"},{"@type":"Offer","itemOffered":{"@type":"Service","name":"Standard+ Service","description":"Everything in Standard + new cables & housing"},"price":"209","priceCurrency":"AUD","availability":"https://schema.org/InStock"},{"@type":"Offer","itemOffered":{"@type":"Service","name":"Inner Tube Replacement","description":"New inner tube fitted, per wheel (tube extra)"},"price":"25","priceCurrency":"AUD","availability":"https://schema.org/InStock"}]}}
+    </script>
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What areas do you service?","acceptedAnswer":{"@type":"Answer","text":"Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are."}},{"@type":"Question","name":"What if I need to reschedule?","acceptedAnswer":{"@type":"Answer","text":"You can reschedule or cancel from the link in your booking confirmation, or by calling us. It's free with more than 24 hours' notice; with less, a fee of up to the visit & diagnosis fee may apply."}},{"@type":"Question","name":"Do you bring spare parts?","acceptedAnswer":{"@type":"Answer","text":"Yes. We carry inner tubes in the common sizes, and any other part your bike needs we source and come back to fit. Parts are not included in the service price - the mechanic quotes them before fitting anything, and they're charged separately."}},{"@type":"Question","name":"How long does a service take?","acceptedAnswer":{"@type":"Answer","text":"A Tune-Up takes about an hour, a Standard Service about 1.5 hours, a Standard+ Service about 2.5 hours and an Ultimate Overhaul about 4 hours. You'll see the estimate when you book."}},{"@type":"Question","name":"What payment methods do you accept?","acceptedAnswer":{"@type":"Answer","text":"We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $35, depending on your suburb) is charged at booking; the remainder is charged on completion."}}]}
+    </script>
     <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -44,8 +82,9 @@
     <meta name="apple-mobile-web-app-title" content="Dr. Bike" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="stylesheet" href="css/variables.css?v=b58e9c267c" />
-    <link rel="stylesheet" href="css/main.css?v=44e8421f05" />
-    <link rel="stylesheet" href="css/home.css?v=863962effe" />
+    <link rel="stylesheet" href="css/main.css?v=44dc032099" />
+    <link rel="stylesheet" href="css/home.css?v=bf42fb839a" />
+    <link rel="stylesheet" href="css/shop.css?v=f28b164290" />
     <!-- Google Analytics -->
     <!-- Meta Pixel removed 2026-07-28. It was initialising with the literal
        string PIXEL_ID_HERE, so it collected nothing, logged "[Meta Pixel] -
@@ -106,7 +145,11 @@
       })();
     </script>
     <!-- ── PostHog (product analytics + A/B testing) ──────────────────────── -->
-    <script type="text/plain" data-consent="analytics">
+    <!-- Not gated like the tags above: it runs for every visitor, cookieless
+         until they press Accept (see the comment before posthog.init below).
+         data-consent="cookieless" is what tells scripts/consent-gate.mjs this
+         is on purpose, and js/consent.js leaves it alone. -->
+    <script data-consent="cookieless">
       !(function (t, e) {
         var o, n, p, r;
         e.__SV ||
@@ -173,12 +216,40 @@
         (location.hostname === 'drbikesydney.com.au' ||
           location.hostname === 'www.drbikesydney.com.au')
       ) {
-        posthog.init('phc_p3bN9qdguBGXMaWWtCiEQ3TjdFztVJPyG2yAsLdeUTzV', {
+        // Every visitor is counted; only the ones who press Accept get cookies.
+        //
+        // Until 2026-11-04 this block waited for Accept, so anyone who declined
+        // or never answered the banner did not exist in the numbers. With
+        // cookieless_mode 'on_reject' and opt_out_capturing_by_default, PostHog
+        // counts them without writing anything to the device - no cookie, no
+        // localStorage - from a hash it computes on its own servers. That needs
+        // "Enable cookieless tracking" on in the PostHog project settings;
+        // without it PostHog drops those events and nothing else changes.
+        //
+        // A visitor who already accepted gets the same init as always, so
+        // their returning-visitor cookie is not reset. 'drbike-consent' is the
+        // key js/consent.js writes.
+        var _accepted = false;
+        try {
+          _accepted = localStorage.getItem('drbike-consent') === 'granted';
+        } catch (e) {}
+        var _phConfig = {
           api_host: 'https://eu.i.posthog.com',
           person_profiles: 'identified_only',
           capture_pageview: true,
           capture_pageleave: true,
-        });
+        };
+        if (!_accepted) {
+          _phConfig.cookieless_mode = 'on_reject';
+          _phConfig.opt_out_capturing_by_default = true;
+        }
+        posthog.init('phc_p3bN9qdguBGXMaWWtCiEQ3TjdFztVJPyG2yAsLdeUTzV', _phConfig);
+        // Accept on this page switches to cookies now, not on the next load.
+        if (!_accepted && typeof window.drbikeOnConsent === 'function') {
+          window.drbikeOnConsent(function () {
+            posthog.opt_in_capturing();
+          });
+        }
       } else {
         // MUST clear the stub. The snippet above sets window.posthog to an array
         // and only hangs capture/identify/etc on it INSIDE init(). Skip init and
@@ -435,7 +506,141 @@
           </div>
         </header>
 
-        <!-- Trust badges -->
+        <!-- Hero -->
+        <section class="hero">
+          <div class="lp-container">
+            <!-- No "Mobile Service · Sydney Wide" badge here (Diego,
+                 2026-11-20): without it the hero starts right under the
+                 header and the photos fit whole on a phone's first screen. -->
+            <div class="hero-left">
+              <h1 class="hero-h1">Professional Bike Service at Your Doorstep</h1>
+              <p
+                class="hero-slogan"
+                style="
+                  font-size: 15px;
+                  font-weight: 600;
+                  color: var(--blue-soft);
+                  margin: 0 0 10px;
+                  letter-spacing: 0.01em;
+                "
+              >
+                Healthy bikes, happy riders
+              </p>
+              <p class="hero-p">
+                Mobile bicycle mechanic in Sydney. We come to you, fully equipped.
+              </p>
+              <div class="hero-btns">
+                <a href="#book-service" class="btn-primary">Book a Service</a>
+                <a href="tel:+61433963250" class="btn-outline">Call 0433 963 250</a>
+                <button id="hero-fee-btn" class="btn-white" type="button">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  Check my diagnosis fee
+                </button>
+              </div>
+              <!-- No "Next available" line on the phone (Diego, 2026-11-20): it
+                   was the last thing between the buttons and the photos, which
+                   now fit whole on the first screen. landing.html keeps it;
+                   loadNextAvailable() in js/app.js skips a page without
+                   #hero-next. -->
+              <!-- Three numbers where three words were (2026-11-03). The rating
+                   is filled by loadReviewStats() in js/app.js and stays hidden
+                   until there is a rating AND a count; the Tune-Up price follows
+                   the services table through js/live-prices.js. -->
+              <div class="hero-data">
+                <a
+                  id="hero-rating"
+                  class="hero-data__cell"
+                  href="/reviews"
+                  hidden
+                >
+                  <span class="hero-data__value"
+                    ><span class="hero-rating__value"></span>
+                    <span class="hero-data__star" aria-hidden="true">&#9733;</span></span
+                  >
+                  <span class="hero-data__label hero-rating__count">Rating</span>
+                </a>
+                <div class="hero-data__cell">
+                  <span class="hero-data__value" data-live-price="Tune-Up">$119</span>
+                  <span class="hero-data__label">Tune-Up</span>
+                </div>
+                <div class="hero-data__cell">
+                  <span class="hero-data__value">$35</span>
+                  <span class="hero-data__label">Visit fee, from</span>
+                </div>
+              </div>
+            </div>
+            <!-- Diego's own photos. The van picture that sat here was AI-made.
+                 His card moved to the footer, by the socials (2026-11-20). -->
+            <div class="hero-diego">
+              <!-- Diego's own phone photos (2026-11-10 and 2026-11-20), the same 33 and in the
+                   same order as landing.html's hero; js/hero-carousel.js drives
+                   both. Never put a generated or AI-edited image here. On a
+                   phone this sits under the buttons, below the first screen,
+                   so even the first photo is lazy. From the third on they
+                   carry data-src: the script loads each one a slide ahead. -->
+              <div
+                class="hero-carousel hero-carousel--spa"
+                id="hero-carousel"
+                role="group"
+                aria-label="Photos of our work"
+              >
+                <img class="hero-carousel__slide is-active" src="images/hero-trail.webp" alt="An e-mountain bike on a coastal trail" width="1000" height="750" decoding="async" loading="lazy" />
+                <img class="hero-carousel__slide" src="images/hero-workstand.webp" alt="Diego with an e-bike on the workstand" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-tyres.webp" alt="A worn fat-bike tyre next to its new replacement" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-brakes.webp" alt="Bleeding a hydraulic brake" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-selfie.webp" alt="Diego with a fat-tyre e-bike at a job" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-cards.webp" alt="Dr. Bike Sydney cards on a bike" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-ute.webp" alt="Our ute set up as a mobile workshop at the kerb" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-motor.webp" alt="An e-bike motor opened for service" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-cruiser.webp" alt="A cruiser bike with a basket by our ute" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-diego.webp" alt="Diego, the mechanic, out on a trail ride" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-steerer.webp" alt="A cutting guide clamped on a fork steerer" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-display.webp" alt="An e-bike display showing a warning code" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-hybrid.webp" alt="A Specialized bike on the workstand by our ute" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-drive.webp" alt="An e-bike drive unit on the workstand" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-shifter.webp" alt="Adjusting a Shimano shifter" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-muddy.webp" alt="A muddy e-bike after a trail ride" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-mtb.webp" alt="A mountain bike on the workstand by our ute" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-pads.webp" alt="Disc brake pads on the bench" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-handover.webp" alt="Diego with a folding e-bike in a client's driveway" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-bay.webp" alt="An e-bike by a bay" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-city.webp" alt="A step-through e-bike on the workstand by a brick fence" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-forest.webp" alt="An e-bike on a forest trail" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-home.webp" alt="Three bikes ready at a client's home" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-creek.webp" alt="An e-bike by a creek" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-routing.webp" alt="Pulling an internal cable through a carbon frame" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-cable.webp" alt="A new cable fed into a carbon frame" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-chain.webp" alt="Working on the chain of a white bike" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-vbrake.webp" alt="Adjusting a V-brake" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-teal.webp" alt="Adjusting the brake on a cruiser" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-lever.webp" alt="Fitting a reflector to the handlebar" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-fork.webp" alt="Checking the suspension fork on a white bike" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-hub.webp" alt="Servicing a rear wheel" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <img class="hero-carousel__slide" data-src="images/hero-scooter.webp" alt="An electric scooter at a client's home" width="1000" height="750" decoding="async" loading="lazy" aria-hidden="true" />
+                <button type="button" class="hero-carousel__btn hero-carousel__btn--prev" aria-label="Previous photo">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+                </button>
+                <button type="button" class="hero-carousel__btn hero-carousel__btn--next" aria-label="Next photo">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- Trust badges. Under Diego's card, between the hero and the services
+             (Diego, 2026-11-04): above the hero, right under the header, they
+             read as a stray white strip. -->
         <div
           style="
             background: var(--surface);
@@ -482,7 +687,7 @@
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 <polyline points="9 12 11 14 15 10" />
               </svg>
-              100% Satisfaction
+              14-day guarantee
             </span>
             <span
               style="
@@ -507,11 +712,10 @@
                 stroke="var(--blue)"
                 stroke-width="2.5"
               >
-                <circle cx="12" cy="8" r="4" />
-                <path d="M6 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-                <polyline points="16 3 18 5 22 1" />
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 6v6l4 2" />
               </svg>
-              Verified Mechanic
+              10 years of experience
             </span>
             <span
               style="
@@ -536,145 +740,15 @@
                 stroke="#B45309"
                 stroke-width="2.5"
               >
-                <circle cx="12" cy="12" r="10" />
-                <path d="M12 6v6l4 2" />
+                <rect x="1" y="3" width="15" height="13" />
+                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                <circle cx="5.5" cy="18.5" r="2.5" />
+                <circle cx="18.5" cy="18.5" r="2.5" />
               </svg>
-              Background Checked
-            </span>
-            <span
-              style="
-                background: var(--purple-lt);
-                border: 1px solid var(--purple);
-                border-radius: 20px;
-                padding: 5px 12px;
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                font-size: 12px;
-                font-weight: 600;
-                color: #5b21b6;
-                flex-shrink: 0;
-              "
-            >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#7C3AED"
-                stroke-width="2.5"
-              >
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
-              Fully Insured
+              Fully equipped mobile workshop
             </span>
           </div>
         </div>
-
-        <!-- Hero -->
-        <section class="hero">
-          <div class="lp-container">
-            <div class="hero-left">
-              <span class="hero-badge">Mobile Service &middot; Sydney Wide</span>
-              <h1 class="hero-h1">Professional Bike Service at Your Doorstep</h1>
-              <p
-                class="hero-slogan"
-                style="
-                  font-size: 15px;
-                  font-weight: 600;
-                  color: var(--blue-soft);
-                  margin: 0 0 10px;
-                  letter-spacing: 0.01em;
-                "
-              >
-                Healthy bikes, happy riders
-              </p>
-              <p class="hero-p">
-                Mobile bicycle mechanic in Sydney. We come to you, fully equipped.
-              </p>
-              <div class="hero-btns">
-                <a href="#book-service" class="btn-primary">Book a Service</a>
-                <a href="tel:+61433963250" class="btn-outline">Call 0433 963 250</a>
-                <button id="hero-fee-btn" class="btn-white" type="button">
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.5"
-                    stroke-linecap="round"
-                  >
-                    <circle cx="11" cy="11" r="8" />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                  </svg>
-                  Check my diagnosis fee
-                </button>
-              </div>
-              <div class="hero-stats">
-                <div class="hero-stat">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.6)"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                  >
-                    <path
-                      d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"
-                    />
-                  </svg>
-                  Qualified Mechanic
-                </div>
-                <div class="hero-stat">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.6)"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                  >
-                    <rect x="1" y="3" width="15" height="13" />
-                    <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-                    <circle cx="5.5" cy="18.5" r="2.5" />
-                    <circle cx="18.5" cy="18.5" r="2.5" />
-                  </svg>
-                  Fully Equipped Van
-                </div>
-                <div class="hero-stat">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.6)"
-                    stroke-width="2"
-                  >
-                    <polygon
-                      points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-                    />
-                  </svg>
-                  5 Star Rated
-                </div>
-              </div>
-            </div>
-            <div class="hero-image">
-              <img
-                decoding="async"
-                loading="eager"
-                src="images/hero-van.webp"
-                alt="Dr. Bike Sydney mobile van"
-                width="1672"
-                height="941"
-                style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover"
-              />
-            </div>
-          </div>
-        </section>
         <!-- Services -->
         <section id="services" style="padding: 64px 0; background: var(--white)">
           <div class="lp-container">
@@ -704,7 +778,7 @@
                   </svg>
                 </div>
                 <div class="service-name">Tune-Up</div>
-                <div class="service-price">$109</div>
+                <div class="service-price">$119</div>
                 <p class="service-desc">Perfect for regular maintenance and safety checks.</p>
               </div>
               <div class="service-card">
@@ -725,7 +799,7 @@
                   </svg>
                 </div>
                 <div class="service-name">Standard Service</div>
-                <div class="service-price">$149</div>
+                <div class="service-price">$159</div>
                 <p class="service-desc">Comprehensive service with detailed adjustment.</p>
               </div>
               <div class="service-card">
@@ -744,7 +818,7 @@
                   </svg>
                 </div>
                 <div class="service-name">Standard+ Service</div>
-                <div class="service-price">$199</div>
+                <div class="service-price">$209</div>
                 <p class="service-desc">Complete overhaul and performance optimization.</p>
               </div>
               <!-- Repairs names a category, not a bookable service, so its floor is
@@ -766,7 +840,7 @@
                   </svg>
                 </div>
                 <div class="service-name">Repairs</div>
-                <div class="service-price">From $17</div>
+                <div class="service-price">From $12</div>
                 <p class="service-desc">Fast and reliable repair at your doorstep.</p>
               </div>
               <div class="service-card">
@@ -783,9 +857,9 @@
                     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                   </svg>
                 </div>
-                <div class="service-name">E-bike Diagnostic</div>
-                <div class="service-price">$60</div>
-                <p class="service-desc">Full system scan, firmware check and error code review.</p>
+                <div class="service-name">E-Bike Service</div>
+                <div class="service-price">$169</div>
+                <p class="service-desc">Standard Service for e-bikes, plus electrical checks</p>
               </div>
               <!-- A floor, not a fixed price: an e-bike takes far longer to build
                than a kid's bike. data-price-from keeps the number itself coming
@@ -804,27 +878,200 @@
                   ></span>
                 </div>
                 <div class="service-name">Bike Assembly</div>
-                <div class="service-price">From $80</div>
+                <div class="service-price">From $90</div>
                 <p class="service-desc">Full assembly of a new boxed bike.</p>
               </div>
             </div>
             <div style="text-align: center">
               <a href="#book-service" class="btn-outline-blue">View All Services &rarr;</a>
             </div>
-            <p
-              style="
-                text-align: center;
-                margin-top: 24px;
-                padding: 0 16px;
-                color: var(--gray);
-                font-size: 13px;
-                line-height: 1.6;
-              "
-            >
-              All prices include a visit & diagnosis fee (from $25, depending on your suburb). Parts
-              charged separately unless stated.<br />
-              Sunday &amp; NSW public holiday bookings +20%. Saturday is normal price.
-            </p>
+            <!-- The "not sure?" helper from Book a Service, on the home. It runs
+                 there, not here: the answer's Book button selects the service
+                 on that screen (openHomeDiag in js/app.js). The small print
+                 that sat here moved to "Good to know", under Our Story. -->
+            <div id="home-ai" class="home-ai">
+              <p class="home-ai__kicker">AI check &middot; free</p>
+              <h2 class="home-ai__h2">Not sure what your bike needs?</h2>
+              <p class="home-ai__p">Tell us what's happening. Our AI suggests the right service and its price.</p>
+              <textarea
+                id="home-ai-text"
+                class="home-ai__text"
+                rows="3"
+                aria-label="Describe the problem"
+                placeholder="e.g. The gears slip when I pedal hard"
+              ></textarea>
+              <p id="home-ai-err" class="home-ai__err" role="alert" hidden>Describe the problem first.</p>
+              <div class="home-ai__btns">
+                <label class="home-ai__photo">
+                  <input type="file" accept="image/*" id="home-ai-photo" />
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="var(--blue)"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                    />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                  Photo
+                </label>
+                <button type="button" id="home-ai-btn" class="home-ai__go">Suggest a service</button>
+              </div>
+              <p class="home-ai__note">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--blue-soft)"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                Nothing is booked until you choose.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Testimonials: third, right after the prices (conversion study,
+             2026-11-03). Was seventh, behind How it works, About and Recent
+             work - the one proof a first-time visitor cannot get anywhere else
+             sat below most of the page. -->
+        <section id="reviews" style="padding: 56px 0; background: var(--white)">
+          <div class="lp-container">
+            <div class="section-center">
+              <span class="section-badge">TESTIMONIALS</span>
+              <h2 class="section-h2">What Our Customers Say</h2>
+              <p class="section-sub">
+                Don't just take our word for it. Here's what Sydney cyclists have to say.
+              </p>
+            </div>
+            <!-- ── Reviews on Google ─────────────────────────────────────
+                 The same hand-quoted block landing.html carries, because this
+                 page is where most clients actually land. #382 added it there
+                 and not here, so mobile kept saying "be the first" under a
+                 profile that already had two 5-star reviews.
+                 Rules, unchanged: text verbatim in the English it was written
+                 in, the name as the reviewer published it, and a link to the
+                 real profile so any card can be checked. Never write a card for
+                 a review that does not exist. -->
+            <div style="text-align: center; margin-bottom: 20px">
+              <div
+                style="
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 8px;
+                  flex-wrap: wrap;
+                  justify-content: center;
+                "
+              >
+                <img
+                  decoding="async"
+                  loading="lazy"
+                  width="24"
+                  height="24"
+                  src="images/google-logo.svg"
+                  alt="Google"
+                  style="width: 46px"
+                />
+                <!-- Escritos a mano hasta 2026-09-10, y por eso condenados a
+                     quedar viejos. Los llena el modulo de mas abajo desde
+                     /api/chat?type=site-stats; sin dato no se dibuja nada. -->
+                <span
+                  id="google-rating"
+                  style="font-size: 18px; font-weight: 800; color: var(--navy)"
+                  hidden
+                ></span>
+                <span id="google-stars" style="color: var(--amber-bright); font-size: 15px" hidden></span>
+                <a
+                  id="google-count-link"
+                  href="https://maps.app.goo.gl/6HcU1P71vR3r2h4q7"
+                  target="_blank"
+                  rel="noopener"
+                  style="
+                    font-size: 14px;
+                    color: var(--blue);
+                    font-weight: 600;
+                    text-decoration: none;
+                  "
+                  >Reviews on Google</a
+                >
+              </div>
+              <div id="own-stats" style="font-size: 13px; color: var(--gray); margin-top: 8px" hidden></div>
+            </div>
+            <div id="rv-carousel" style="position: relative">
+              <div id="rv-viewport" class="rv-viewport">
+                <div class="rv-orb" aria-hidden="true"></div>
+                <div id="google-reviews-grid" class="rv-track">
+        <div class="review-card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <div style="width:44px;height:44px;border-radius:50%;background:var(--blue);display:flex;align-items:center;justify-content:center;color:var(--white);font-weight:700;font-size:15px;flex-shrink:0">S</div>
+            <div style="min-width:0;font-weight:700;font-size:15px;color:var(--navy)">Sofia Etchart</div>
+          </div>
+          <div style="color:var(--amber-bright);font-size:15px;margin-bottom:8px" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+          <p style="font-size:15px;color:var(--gray);line-height:1.6">The best fixing bikes! I didn’t know what happened but he figured out in 20 minutes! I strongly recommend him</p>
+        </div>
+        <div class="review-card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <div style="width:44px;height:44px;border-radius:50%;background:var(--purple);display:flex;align-items:center;justify-content:center;color:var(--white);font-weight:700;font-size:15px;flex-shrink:0">Q</div>
+            <div style="min-width:0;font-weight:700;font-size:15px;color:var(--navy)">Quentin Darcheville</div>
+          </div>
+          <div style="color:var(--amber-bright);font-size:15px;margin-bottom:8px" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+          <p style="font-size:15px;color:var(--gray);line-height:1.6">J’ai contacté Dr Bike Sydney pour un problème de frein sur mon vélo. Le rendez-vous a été facile à organiser et le technicien est venu directement chez moi avec tout le matériel nécessaire. Il a rapidement identifié le problème, fait les réglages et vérifié que tout fonctionnait correctement avant de repartir. Très pratique de ne pas avoir à transporter le vélo jusqu’à un magasin. Service rapide et professionnel, je recommande.</p>
+        </div>
+        <div class="review-card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <div style="width:44px;height:44px;border-radius:50%;background:var(--purple);display:flex;align-items:center;justify-content:center;color:var(--white);font-weight:700;font-size:15px;flex-shrink:0">A</div>
+            <div style="min-width:0;font-weight:700;font-size:15px;color:var(--navy)">Aldana Jacquet</div>
+          </div>
+          <div style="color:var(--amber-bright);font-size:15px;margin-bottom:8px" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+          <p style="font-size:15px;color:var(--gray);line-height:1.6">Amazing service! Super friendly, professional and efficient. They fixed my bike brakes perfectly and did a great job with the service. Highly recommend!</p>
+          <img src="images/review-aldana.webp" alt="Bike photo shared by Aldana Jacquet" width="709" height="836" loading="lazy" decoding="async" style="display:block;width:100%;max-width:100%;height:200px;object-fit:cover;border-radius:10px;margin-top:12px">
+        </div>
+        <div class="review-card">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+            <div style="width:44px;height:44px;border-radius:50%;background:var(--green);display:flex;align-items:center;justify-content:center;color:var(--white);font-weight:700;font-size:15px;flex-shrink:0">S</div>
+            <div style="min-width:0;font-weight:700;font-size:15px;color:var(--navy)">Shaun Murphy</div>
+          </div>
+          <div style="color:var(--amber-bright);font-size:15px;margin-bottom:8px" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+          <p style="font-size:15px;color:var(--gray);line-height:1.6">Our electric bike has been regularly serviced and highly recommended these guys. Quick and courteous.</p>
+        </div>
+            </div>
+              </div>
+              <div class="rv-controls">
+                <button type="button" class="rv-btn" id="rv-prev" aria-label="Previous review"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+                <button type="button" class="rv-btn" id="rv-next" aria-label="Next review"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
+              </div>
+            </div>
+            <div class="reviews-grid" id="reviews-grid"></div>
+            <!-- The "Be the first to leave a review" empty state lived here. The
+                 Google block above is always visible now, so an empty in-app
+                 grid is simply nothing extra to show. -->
+            <!-- Our own review page (2026-11-20), same two links as landing.html. -->
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px">
+              <a
+                href="/reviews#write"
+                style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; background: var(--blue); padding: 10px 18px; border-radius: 8px; font-size: 15px; font-weight: 700; color: var(--white); text-decoration: none"
+                ><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></svg
+                ><span>Leave us a review</span></a
+              >
+              <a
+                href="/reviews"
+                style="display: inline-flex; align-items: center; min-height: 44px; background: var(--white); border: 1px solid var(--border); padding: 10px 18px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--navy); text-decoration: none"
+                >Read all reviews</a
+              >
+            </div>
           </div>
         </section>
 
@@ -912,8 +1159,82 @@
                 <p class="hiw-desc">Your bike is ready to go!</p>
               </div>
             </div>
+            <!-- The guarantee under the four steps, same copy as the landing
+                 (terms.html section 16, id="warranty"). Diego, 3-nov-2026. -->
+            <div
+              style="
+                display: flex;
+                gap: 12px;
+                align-items: flex-start;
+                margin-top: 28px;
+                padding: 16px;
+                background: var(--green-lt);
+                border-left: 4px solid var(--green);
+                border-radius: 12px;
+              "
+            >
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--green)"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                style="flex-shrink: 0; margin-top: 1px"
+                aria-hidden="true"
+              >
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <polyline points="9 12 11 14 15 10" />
+              </svg>
+              <div>
+                <p style="font-weight: 700; font-size: 15px; color: var(--navy); margin: 0 0 4px">
+                  14-day workmanship guarantee
+                </p>
+                <p style="color: var(--gray); font-size: 14px; line-height: 1.5; margin: 0">
+                  If something we fixed isn't right within 14 days of your service, we come back and fix it free. Damage from repeated off-road riding after the service isn't covered.
+                </p>
+                <a
+                  href="/terms.html#warranty"
+                  style="
+                    display: inline-block;
+                    padding: 12px 0;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: var(--blue-dark-text);
+                  "
+                  >Read the terms</a
+                >
+              </div>
+            </div>
+            <!-- Opens the same fee check as the hero button, already asking
+                 for what was typed here (openFeeCheckModal in js/app.js). -->
+            <div class="home-suburb">
+              <h3 class="home-suburb__h3">Do you come to my suburb?</h3>
+              <p class="home-suburb__p">
+                Same-day within about 45 minutes of our Northern Beaches base: Northern Beaches,
+                North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, by
+                arrangement.
+              </p>
+              <label for="home-suburb-input" class="home-suburb__label">Suburb or postcode</label>
+              <div class="home-suburb__row">
+                <input
+                  id="home-suburb-input"
+                  class="home-suburb__input"
+                  type="text"
+                  autocomplete="postal-code"
+                  placeholder="e.g. Manly or 2095"
+                />
+                <button type="button" id="home-suburb-btn" class="home-suburb__btn">Check fee</button>
+              </div>
+            </div>
           </div>
         </section>
+
+        <!-- La tienda de repuestos. Arranca oculta y la muestra
+             mountShopBand() solo si el servidor devuelve catalogo. -->
+        <section id="shop-band" class="shop-band" hidden></section>
 
         <!-- About -->
         <section id="about" style="padding: 64px 0; background: var(--gray-light)">
@@ -944,7 +1265,26 @@
                         stroke-linejoin="round"
                       />
                     </svg>
-                    Certified &amp; experienced mechanic
+                    10 years of experience as a mechanic
+                  </li>
+                  <li class="check-item">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      style="flex-shrink: 0; margin-top: 1px"
+                    >
+                      <circle cx="12" cy="12" r="12" fill="var(--blue)" />
+                      <polyline
+                        points="6 12 10 16 18 8"
+                        stroke="white"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                    Lead mechanic who set up the Bosch e-bike rental fleet at Trails HQ, Hamilton Island
                   </li>
                   <li class="check-item">
                     <svg
@@ -1001,7 +1341,7 @@
                         stroke-linejoin="round"
                       />
                     </svg>
-                    Satisfaction guaranteed
+                    14-day workmanship guarantee
                   </li>
                 </ul>
                 <div class="about-sig">
@@ -1019,163 +1359,133 @@
                  right above the honest Testimonials empty state. Bring
                  real numbers back once they exist. -->
               </div>
-              <div class="about-image">
-                <img
-                  width="1122"
-                  height="1402"
-                  src="images/mechanic-working.webp"
-                  alt="Dr. Bike Sydney mechanic servicing a bike"
-                  style="width: 100%; height: 100%; object-fit: cover"
-                  loading="lazy"
-                />
-              </div>
+              <!-- The mechanic-working.webp column went on 2026-11-03: an
+                   AI-made picture, and hidden on a phone anyway. -->
+            </div>
+            <!-- The small print that sat under the services, as a list. -->
+            <div class="home-notes">
+              <div class="home-notes__h">Good to know</div>
+              <ul class="home-notes__list">
+                <li>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="var(--blue)"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="1" y="3" width="15" height="13" />
+                    <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+                    <circle cx="5.5" cy="18.5" r="2.5" />
+                    <circle cx="18.5" cy="18.5" r="2.5" />
+                  </svg>
+                  <span
+                    ><strong>Visit &amp; diagnosis fee</strong>From $35, depending on your
+                    suburb.</span
+                  >
+                </li>
+                <li>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="var(--blue)"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"
+                    />
+                  </svg>
+                  <span><strong>Parts are extra</strong>Charged separately unless stated.</span>
+                </li>
+                <li>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="var(--blue)"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                  </svg>
+                  <span
+                    ><strong>NSW public holidays +20%</strong>Saturday is normal
+                    price.</span
+                  >
+                </li>
+              </ul>
+              <button type="button" data-action="parts-prices" class="home-notes__more">
+                See parts prices
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
             </div>
           </div>
         </section>
 
-        <!-- Testimonials -->
-        <section id="reviews" style="padding: 56px 0; background: var(--white)">
+        <!-- Recent work: the photos Diego marks "On website" in Admin > Photos.
+             Hidden until there is at least one; js/app.js initRecentWork fills
+             it (the same section landing.html carries). -->
+        <section id="recent-work" class="rw-section" hidden aria-labelledby="rw-h">
           <div class="lp-container">
             <div class="section-center">
-              <span class="section-badge">TESTIMONIALS</span>
-              <h2 class="section-h2">What Our Customers Say</h2>
+              <span class="section-badge">OUR WORK</span>
+              <h2 class="section-h2" id="rw-h">Recent Work</h2>
               <p class="section-sub">
-                Don't just take our word for it. Here's what Sydney cyclists have to say.
+                Real bikes our mechanics have fixed around Sydney, photographed on the job.
               </p>
             </div>
-            <!-- ── Reviews on Google ─────────────────────────────────────
-                 The same hand-quoted block landing.html carries, because this
-                 page is where most clients actually land. #382 added it there
-                 and not here, so mobile kept saying "be the first" under a
-                 profile that already had two 5-star reviews.
-                 Rules, unchanged: text verbatim in the English it was written
-                 in, the name as the reviewer published it, and a link to the
-                 real profile so any card can be checked. Never write a card for
-                 a review that does not exist. -->
-            <div style="text-align: center; margin-bottom: 20px">
-              <div
-                style="
-                  display: inline-flex;
-                  align-items: center;
-                  gap: 8px;
-                  flex-wrap: wrap;
-                  justify-content: center;
-                "
-              >
+            <div class="rw" aria-roledescription="carousel">
+              <div class="rw-frame">
                 <img
-                  decoding="async"
+                  class="rw-img"
+                  id="rw-img"
+                  alt=""
+                  width="1200"
+                  height="900"
                   loading="lazy"
-                  width="24"
-                  height="24"
-                  src="images/google-logo.svg"
-                  alt="Google"
-                  style="width: 46px"
+                  decoding="async"
+                  draggable="false"
                 />
-                <!-- Escritos a mano hasta 2026-09-10, y por eso condenados a
-                     quedar viejos. Los llena el modulo de mas abajo desde
-                     /api/chat?type=site-stats; sin dato no se dibuja nada. -->
-                <span
-                  id="google-rating"
-                  style="font-size: 18px; font-weight: 800; color: var(--navy)"
-                  hidden
-                ></span>
-                <span id="google-stars" style="color: var(--amber-bright); font-size: 15px" hidden></span>
-                <a
-                  id="google-count-link"
-                  href="https://maps.app.goo.gl/6HcU1P71vR3r2h4q7"
-                  target="_blank"
-                  rel="noopener"
-                  style="
-                    font-size: 14px;
-                    color: var(--blue);
-                    font-weight: 600;
-                    text-decoration: none;
-                  "
-                  >Reviews on Google</a
-                >
+                <button type="button" class="rw-btn rw-prev" id="rw-prev" aria-label="Previous photo">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+                </button>
+                <button type="button" class="rw-btn rw-next" id="rw-next" aria-label="Next photo">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
+                </button>
               </div>
-              <div id="own-stats" style="font-size: 13px; color: var(--gray); margin-top: 8px" hidden></div>
+              <div class="rw-foot">
+                <div class="rw-dots" id="rw-dots" aria-hidden="true"></div>
+                <span class="rw-count" id="rw-count" aria-live="polite"></span>
+              </div>
+              <span id="rw-alt" hidden>A bike repaired by Dr. Bike Sydney</span>
             </div>
-            <div class="reviews-grid" id="google-reviews-grid">
-              <div class="review-card">
-                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px">
-                  <div
-                    style="
-                      width: 40px;
-                      height: 40px;
-                      border-radius: 50%;
-                      background: var(--purple);
-                      display: flex;
-                      align-items: center;
-                      justify-content: center;
-                      color: var(--white);
-                      font-weight: 700;
-                      font-size: 14px;
-                      flex-shrink: 0;
-                    "
-                  >
-                    A
-                  </div>
-                  <div style="min-width: 0">
-                    <div style="font-weight: 700; font-size: 14px; color: var(--navy)">
-                      Aldana Jacquet
-                    </div>
-                    <div style="font-size: 12px; color: var(--gray)">August 2026</div>
-                  </div>
-                </div>
-                <div
-                  style="color: var(--amber-bright); font-size: 14px; margin-bottom: 6px"
-                  aria-label="5 out of 5 stars"
-                >
-                  &#9733;&#9733;&#9733;&#9733;&#9733;
-                </div>
-                <p style="font-size: 14px; color: var(--gray); line-height: 1.6">
-                  Amazing service! Super friendly, professional and efficient. They fixed my bike
-                  brakes perfectly and did a great job with the service. Highly recommend!
-                </p>
-              </div>
-              <div class="review-card">
-                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px">
-                  <div
-                    style="
-                      width: 40px;
-                      height: 40px;
-                      border-radius: 50%;
-                      background: var(--green);
-                      display: flex;
-                      align-items: center;
-                      justify-content: center;
-                      color: var(--white);
-                      font-weight: 700;
-                      font-size: 14px;
-                      flex-shrink: 0;
-                    "
-                  >
-                    S
-                  </div>
-                  <div style="min-width: 0">
-                    <div style="font-weight: 700; font-size: 14px; color: var(--navy)">
-                      Shaun Murphy
-                    </div>
-                    <div style="font-size: 12px; color: var(--gray)">August 2026</div>
-                  </div>
-                </div>
-                <div
-                  style="color: var(--amber-bright); font-size: 14px; margin-bottom: 6px"
-                  aria-label="5 out of 5 stars"
-                >
-                  &#9733;&#9733;&#9733;&#9733;&#9733;
-                </div>
-                <p style="font-size: 14px; color: var(--gray); line-height: 1.6">
-                  Our electric bike has been regularly serviced and highly recommended these guys.
-                  Quick and courteous.
-                </p>
-              </div>
-            </div>
-            <div class="reviews-grid" id="reviews-grid"></div>
-            <!-- The "Be the first to leave a review" empty state lived here. The
-                 Google block above is always visible now, so an empty in-app
-                 grid is simply nothing extra to show. -->
           </div>
         </section>
 
@@ -1219,7 +1529,7 @@
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
                       >&#10003;</span
-                    >1 free minor repair (under $60) + 1 free bike wash per month
+                    >1 free minor repair (under $70) + 1 free bike wash per month
                   </li>
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
@@ -1229,7 +1539,7 @@
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
                       >&#10003;</span
-                    >Visit & diagnosis applies (from $25, depending on your suburb)
+                    >Visit & diagnosis applies (from $35, depending on your suburb)
                   </li>
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
@@ -1318,7 +1628,7 @@
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
                       >&#10003;</span
-                    >2 free minor repairs (under $60) + 1 free bike wash + 1 free Tune-Up per month
+                    >1 free minor repair (under $70) + 1 free bike wash + 1 free Tune-Up per month
                   </li>
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
@@ -1410,8 +1720,7 @@
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
                       >&#10003;</span
-                    >3 free minor repairs (under $60) + 2 free bike washes + 1 free Tune-Up per
-                    month
+                    >2 free minor repairs (under $70) + 2 free bike washes + 1 free Tune-Up per month
                   </li>
                   <li>
                     <span style="color: var(--green-text); font-weight: 700; margin-right: 6px"
@@ -1506,39 +1815,33 @@
                 <details class="faq-item">
                   <summary class="faq-q">What areas do you service?</summary>
                   <div class="faq-a">
-                    We service all suburbs within the Sydney metro area, including the CBD, Inner
-                    West, Eastern Suburbs, North Shore, and Western Sydney. Check availability when
-                    booking.
+                    Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.
                   </div>
                 </details>
                 <details class="faq-item">
                   <summary class="faq-q">What if I need to reschedule?</summary>
                   <div class="faq-a">
-                    You can reschedule anytime via your booking confirmation link or by calling us.
-                    No cancellation fee if you reschedule more than 2 hours in advance.
+                    You can reschedule or cancel from the link in your booking confirmation, or by calling us. It's free with more than 24 hours' notice; with less, a fee of up to the visit &amp; diagnosis fee may apply.
                   </div>
                 </details>
                 <details class="faq-item">
                   <summary class="faq-q">Do you bring spare parts?</summary>
                   <div class="faq-a">
-                    Yes, our fully-equipped van carries common parts like brake pads, cables,
-                    chains, and tubes. For less common parts, we'll source them and return to
-                    complete the service.
+                    Yes. We carry inner tubes in the common sizes, and any other part your bike needs we source and come back to fit. Parts are not included in the service price - the mechanic quotes them before fitting anything, and they're charged separately.
+                    <button type="button" data-action="parts-prices" style="display:block;background:none;border:none;padding:12px 0 0;min-height:44px;font:inherit;font-weight:700;color:var(--blue-text);text-decoration:underline;cursor:pointer">See parts prices</button>
                   </div>
                 </details>
                 <details class="faq-item">
                   <summary class="faq-q">How long does a service take?</summary>
                   <div class="faq-a">
-                    A Tune-Up typically takes 45-60 minutes. A Standard Service takes 60-90 minutes.
-                    A Standard+ Service can take 2-3 hours. We'll give you an estimated time when
-                    you book.
+                    A Tune-Up takes about an hour, a Standard Service about 1.5 hours, a Standard+ Service about 2.5 hours and an Ultimate Overhaul about 4 hours. You'll see the estimate when you book.
                   </div>
                 </details>
                 <details class="faq-item">
                   <summary class="faq-q">What payment methods do you accept?</summary>
                   <div class="faq-a">
                     We accept all major credit and debit cards, Apple Pay, and Google Pay. A
-                    call-out deposit (from $25, depending on your suburb) is charged at booking; the
+                    call-out deposit (from $35, depending on your suburb) is charged at booking; the
                     remainder is charged on completion.
                   </div>
                 </details>
@@ -1595,75 +1898,79 @@
           </div>
         </section>
 
-        <!-- CTA Banner -->
-        <section style="padding: 64px 20px; background: var(--navy); text-align: center">
-          <div style="max-width: 580px; margin: 0 auto">
-            <h2
-              style="
-                font-size: clamp(1.5rem, 5vw, 2rem);
-                font-weight: 800;
-                color: var(--white);
-                line-height: 1.25;
-                margin-bottom: 12px;
-              "
-            >
-              Ready to Experience<br />Premium Bike Service?
-            </h2>
-            <p style="color: rgba(255, 255, 255, 0.7); font-size: 15px; margin-bottom: 32px">
-              Book your service today and join hundreds of satisfied cyclists across Sydney.
-            </p>
-            <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap">
-              <a
-                href="#book-service"
-                style="
-                  display: inline-flex;
-                  align-items: center;
-                  justify-content: center;
-                  padding: 14px 32px;
-                  background: var(--white);
-                  color: var(--navy);
-                  border-radius: 8px;
-                  font-weight: 700;
-                  font-size: 15px;
-                  text-decoration: none;
-                  min-height: 48px;
-                  cursor: pointer;
-                "
-                >Book Now</a
-              >
-              <a
-                href="tel:+61433963250"
-                style="
-                  display: inline-flex;
-                  align-items: center;
-                  justify-content: center;
-                  gap: 8px;
-                  padding: 14px 28px;
-                  border: 2px solid rgba(255, 255, 255, 0.35);
-                  color: var(--white);
-                  border-radius: 8px;
-                  font-weight: 600;
-                  font-size: 15px;
-                  text-decoration: none;
-                  min-height: 48px;
-                "
-              >
+        <!-- Talk to Dr. Bike: the last ask is a person, not another "Book
+             Now" (2026-11-03). Was "Ready to Experience Premium Bike Service?"
+             with "join hundreds of satisfied cyclists", a number nobody had. -->
+        <section class="home-talk">
+          <div class="lp-container">
+            <h2 class="home-talk__h2">Talk to Dr. Bike directly</h2>
+            <p class="home-talk__hours">Mon &ndash; Sat: 8:00AM &ndash; 5:00PM</p>
+            <a href="tel:+61433963250" class="home-talk__row">
+              <span class="home-talk__icon home-talk__icon--call">
                 <svg
-                  width="15"
-                  height="15"
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke="currentColor"
+                  stroke="var(--blue)"
                   stroke-width="2"
                   stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
                 >
                   <path
                     d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12 19.79 19.79 0 0 1 1.6 3.41 2 2 0 0 1 3.56 1.25h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.77a16 16 0 0 0 6.29 6.29l1.68-1.68a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"
                   />
                 </svg>
-                Call 0433 963 250
-              </a>
-            </div>
+              </span>
+              <span class="home-talk__label">Call 0433 963 250</span>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--gray-lt)"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </a>
+            <a href="https://wa.me/61433963250" target="_blank" rel="noopener" class="home-talk__row">
+              <span class="home-talk__icon home-talk__icon--wa">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--green)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"
+                  />
+                </svg>
+              </span>
+              <span class="home-talk__label">Message on WhatsApp</span>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--gray-lt)"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </a>
           </div>
         </section>
 
@@ -2147,6 +2454,24 @@
                       <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" /></svg
                   ></a>
                 </div>
+                <!-- Diego's card, by the socials (Diego, 2026-11-20). It sat
+                     under the hero photos, where it pushed them below the
+                     first screen. The line under his title is his profile's. -->
+                <div class="hero-diego__card footer-diego">
+                  <img
+                    decoding="async"
+                    loading="lazy"
+                    src="images/diego-peredo.webp"
+                    alt="Diego Peredo"
+                    width="168"
+                    height="168"
+                  />
+                  <div style="min-width: 0">
+                    <div class="hero-diego__name">Diego Peredo</div>
+                    <div class="hero-diego__role">Founder &amp; Head Mechanic</div>
+                    <div class="hero-diego__bio">Favourite jobs: truing and building wheels.</div>
+                  </div>
+                </div>
               </div>
               <!-- Services -->
               <div>
@@ -2154,7 +2479,7 @@
                 <a href="#book-service" class="footer-link">Tune-Up</a>
                 <a href="#book-service" class="footer-link">Standard Service</a>
                 <a href="#book-service" class="footer-link">Standard+ Service</a>
-                <a href="#book-service" class="footer-link">E-bike Diagnostic</a>
+                <a href="#book-service" class="footer-link">E-Bike Service</a>
                 <a href="#book-service" class="footer-link">Repairs</a>
               </div>
               <!-- Company -->
@@ -2204,7 +2529,7 @@
                   <a
                     href="mailto:contact@drbikesydney.com.au"
                     style="color: var(--gray); text-decoration: none"
-                    >contact@drbikesydney.com.au</a
+                    >contact@<wbr />drbikesydney.com.au</a
                   >
                 </div>
                 <div class="footer-contact-item">
@@ -2235,7 +2560,7 @@
                     <circle cx="12" cy="12" r="10" />
                     <polyline points="12 6 12 12 16 14" />
                   </svg>
-                  Mon &ndash; Sun: 8:30AM &ndash; 4:00PM
+                  Mon &ndash; Sat: 8:00AM &ndash; 5:00PM
                 </div>
               </div>
             </div>
@@ -2298,6 +2623,25 @@
             </svg>
             <span>Track</span>
           </a>
+          <!-- Arranca oculto. Lo muestra refreshShopAccess() en js/app.js
+               solo para quien el servidor deja entrar a la tienda. -->
+          <a href="#shop" class="bottom-nav__tab" aria-label="Shop" data-shop-tab hidden>
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="9" cy="20" r="1.4"></circle>
+              <circle cx="18" cy="20" r="1.4"></circle>
+              <path d="M2 3h2.2l2.3 11.5a2 2 0 0 0 2 1.5h7.9a2 2 0 0 0 2-1.6L20 7H5.3"></path>
+            </svg>
+            <span>Shop</span>
+          </a>
           <a href="#my-bikes" class="bottom-nav__tab" aria-label="My Bikes">
             <span
               style="
@@ -2343,6 +2687,10 @@
       <div data-screen="my-bookings" class="screen"></div>
       <div data-screen="profile" class="screen"></div>
       <div data-screen="my-bikes" class="screen"></div>
+      <div data-screen="shop" class="screen"></div>
+      <div data-screen="shop-product" class="screen"></div>
+      <div data-screen="cart" class="screen"></div>
+      <div data-screen="shop-checkout" class="screen"></div>
     </div>
     <!-- #app -->
 
@@ -2359,9 +2707,17 @@
       // una sola vez al cambiar de controlador es la unica salida limpia; el
       // borrador de reserva vive en localStorage, asi que el cliente vuelve con
       // su "tenes una reserva en curso" intacta.
+      //
+      // Solo si la pagina YA tenia un worker al cargar. En la primera visita no
+      // hay controlador: el worker recien instalado llama a clients.claim() y
+      // eso tambien dispara controllerchange, pero esta pagina salio entera de
+      // la red y no hay cache viejo que se le borre. Recargar ahi cargaba la
+      // pagina dos veces a todo cliente nuevo, un segundo despues de llegar
+      // (medido en produccion el 24-oct, movil y escritorio).
+      const swHadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
       let swReloaded = false;
       navigator.serviceWorker.addEventListener('controllerchange', function () {
-        if (swReloaded) return;
+        if (!swHadController || swReloaded) return;
         swReloaded = true;
         location.reload();
       });
@@ -2373,7 +2729,7 @@
      (removed 2026-07-28); router.js and components.js got away with it only
      because they hold no state of their own. app.js pulls in the whole graph -
      router, supabase, components, i18n, rider-tier, stripe. -->
-    <script src="js/app.js?v=ac87eaf9a7" type="module"></script>
+    <script src="js/app.js?v=0f0c54238b" type="module"></script>
     <script type="module">
       /* ── Real reviews (public_reviews view) ─────────────────────────────────── */
       import { sb } from './js/supabase.js';
@@ -2418,22 +2774,44 @@
             '</div>'
           );
         }
-        function loadReviews() {
-          sb.from('public_reviews')
-            .select('display_name,suburb,rating,comment,completed_at')
+        // Since 2026-11-20 the reviews go into the carousel, in front of the
+        // Google ones (js/reviews-carousel.js drbikeShowOwnReviews), with their
+        // first photo - including the ones written on /reviews. #reviews-grid
+        // stays as the fallback for a page whose carousel script did not load.
+        function show(reviews) {
+          if (!reviews.length) return;
+          var put = function () {
+            if (window.drbikeShowOwnReviews) return window.drbikeShowOwnReviews(reviews);
+            var grid = document.getElementById('reviews-grid');
+            if (grid) grid.innerHTML = reviews.map(reviewCardHTML).join('');
+          };
+          // 'load', not DOMContentLoaded: the carousel script is `defer`, and
+          // an early answer could beat it into the fallback grid.
+          if (window.drbikeShowOwnReviews || document.readyState === 'complete') put();
+          else window.addEventListener('load', put);
+        }
+        function query(cols) {
+          return sb
+            .from('public_reviews')
+            .select(cols)
             .order('completed_at', { ascending: false })
-            .limit(6)
+            .limit(8);
+        }
+        function loadReviews() {
+          query('display_name,suburb,rating,comment,completed_at,photos,verified')
             .then(function (res) {
-              var grid = document.getElementById('reviews-grid');
-              var reviews = (res && res.data) || [];
-              // No empty state any more: the Google block above this grid is
-              // always visible, so having no in-app reviews yet shows nothing
-              // extra rather than a contradiction.
-              if (!reviews.length) return;
-              if (grid) grid.innerHTML = reviews.map(reviewCardHTML).join('');
+              // Before scripts/create-public-reviews-view.sql is re-run the
+              // view has no photos/verified columns; the old columns still work.
+              return res && res.error
+                ? query('display_name,suburb,rating,comment,completed_at')
+                : res;
             })
-            .catch(function () {
-              // Nothing to do: the Google reviews above are static markup.
+            .then(function (res) {
+              show((res && res.data) || []);
+            })
+            .catch(function (e) {
+              // The Google reviews in the carousel are static markup.
+              console.warn('[reviews] could not load our reviews:', e && e.message);
             });
         }
         loadReviews();
@@ -2442,7 +2820,7 @@
         window.drbikeReloadReviews = loadReviews;
       })();
     </script>
-    <script src="js/live-prices.js?v=20260728a" defer></script>
+    <script src="js/live-prices.js?v=20261107a" defer></script>
     <script src="js/cta-tracking.js?v=20260728a" defer></script>
 
     <script>
@@ -2466,39 +2844,39 @@
             label: 'Basic Plan',
             price: '$67/month',
             includes: [
-              '1 free minor repair per month (any repair under $60)',
+              '1 free minor repair per month (any repair under $70)',
               '1 free bike wash per month',
               '5% off extra services',
               'Priority scheduling (72hs)',
             ],
             excludes:
-              'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $25, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.',
+              'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $35, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.',
             savings:
-              'A wash plus an average minor repair is worth around $75. With Basic ($67/month) you come out ahead before the 5% discount on anything else.',
+              'A wash plus an average minor repair is worth around $80. With Basic ($67/month) you come out ahead before the 5% discount on anything else.',
           },
           standard: {
             label: 'Standard Plan',
             price: '$97/month',
             includes: [
-              '2 free minor repairs per month (any repair under $60)',
+              '1 free minor repair per month (any repair under $70)',
               '1 free bike wash per month',
               '1 free Tune-Up per month',
               'Visit & diagnosis included on covered visits',
               '10% off extra services',
               'Priority scheduling (48hs)',
               'Digital bike history log',
-              '1 emergency callout per month (visit & diagnosis fee applies, from $25 depending on your suburb)',
+              '1 emergency callout per month (visit & diagnosis fee applies, from $35 depending on your suburb)',
             ],
             excludes:
-              'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.',
+              'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.',
             savings:
-              'A Tune-Up ($109) + a wash ($35) + 2 minor repairs (~$80) = about $224 in free work every month, for $97.',
+              'A Tune-Up ($119) + a wash ($50) + 1 minor repair (~$30) = about $199 in free work every month, for $97.',
           },
           vip: {
             label: 'VIP Plan',
             price: '$197/month',
             includes: [
-              '3 free minor repairs per month (any repair under $60)',
+              '2 free minor repairs per month (any repair under $70)',
               '2 free bike washes per month',
               '1 free Tune-Up per month',
               'Visit & diagnosis included on covered visits',
@@ -2509,9 +2887,9 @@
               'Dedicated mechanic',
             ],
             excludes:
-              'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.',
+              'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.',
             savings:
-              'A Tune-Up ($109) + 2 washes ($70) + 3 minor repairs (~$120) = about $299 in free work every month, for $197.',
+              'A Tune-Up ($119) + 2 washes ($100) + 2 minor repairs (~$60) = about $279 in free work every month, for $197.',
           },
         };
 
@@ -2644,5 +3022,7 @@
         });
       })();
     </script>
-  </body>
+  <script src="js/reviews-carousel.js?v=20261120" defer></script>
+  <script src="js/hero-carousel.js?v=6d00e71fc7" defer></script>
+</body>
 </html>

@@ -186,7 +186,7 @@ function buildWAMessage(template, data, lang) {
       // The ETA line is dropped entirely when the real driving time is
       // unavailable - the old `d.eta || '20'` default sent every client the
       // same made-up number.
-      return `Your Dr. Bike mechanic is on the way! 🚐\n\nHi ${d.name || 'there'}, *${d.mechanic || 'your mechanic'}* is heading to you now.\n${d.eta ? `\n⏱️ ETA: ~${d.eta} minutes` : ''}\n📍 Heading to: ${d.suburb || 'your location'}\n\nTrack live: ${d.trackUrl || 'https://drbikesydney.com.au/track.html'}\n\n— Dr. Bike Sydney 🚲`;
+      return `Your Dr. Bike mechanic is on the way! 🛻\n\nHi ${d.name || 'there'}, *${d.mechanic || 'your mechanic'}* is heading to you now.\n${d.eta ? `\n⏱️ ETA: ~${d.eta} minutes` : ''}\n📍 Heading to: ${d.suburb || 'your location'}\n\nTrack live: ${d.trackUrl || 'https://drbikesydney.com.au/track.html'}\n\n— Dr. Bike Sydney 🚲`;
     case 'completed':
       return `Job complete! ✅\n\nHi ${d.name || 'there'}, your bike has been serviced by *${d.mechanic || 'your mechanic'}*.\n\n🔧 ${d.service || 'Service'} — done!\n\nRate your experience: ${d.reviewUrl || 'https://drbikesydney.com.au'}\n\nThank you for choosing Dr. Bike Sydney! 🚲`;
     case 'reminder':
@@ -199,13 +199,35 @@ function buildWAMessage(template, data, lang) {
       if (!d.refund) {
         return `⚠️ Cancelación de cliente\n\nDiego, este cliente ha cancelado su servicio, pero no debes reembolsar su dinero. Lo canceló con ${d.hours ?? '—'} horas de anticipación antes del servicio.\n\n👤 ${d.clientName || 'Cliente'}\n🔧 ${d.service || 'Servicio'}\n📅 ${d.date || ''} a las ${d.time || ''}`;
       }
+      // The amount is the zone's visit fee as Stripe refunded it - it was a
+      // fixed "$20" here, which stopped being the fee when zones came in.
+      const amount =
+        Number(d.amount) > 0
+          ? `$${Number(d.amount).toFixed(2).replace(/\.00$/, '')}`
+          : 'la tarifa de visita';
       const status = d.refunded
-        ? `✅ Reembolso de $20 procesado automáticamente. Revisa que todo esté en orden.`
-        : `⚠️ Debía reembolsarse $20 (más de 24h de anticipación) pero no se pudo procesar automáticamente. Revisa manualmente en Stripe.`;
+        ? `✅ Reembolso de ${amount} procesado automáticamente. Revisa que todo esté en orden.`
+        : d.charged === false
+          ? `ℹ️ Esta reserva no tenía cobro de visita, así que no hay nada que reembolsar.`
+          : `⚠️ Debía reembolsarse ${amount} (más de 24h de anticipación) pero no se pudo procesar automáticamente. Revisa manualmente en Stripe.`;
       return `⚠️ Cancelación de cliente\n\n${status}\n\n👤 ${d.clientName || 'Cliente'}\n🔧 ${d.service || 'Servicio'}\n📅 ${d.date || ''} a las ${d.time || ''}\n⏱️ Canceló con ${d.hours ?? '—'} horas de anticipación (más de 24h)`;
     }
+    case 'client_rescheduled':
+      // A move made by the client waits for Diego: the booking is 'pending'
+      // until he confirms it from the admin (api/auth.js rescheduleBookingCore).
+      return `📅 Un cliente reprogramó su reserva\n\nDiego, la reserva queda PENDIENTE hasta que la confirmes en Admin.\n\n👤 ${d.clientName || 'Cliente'}\n🔧 ${d.service || 'Servicio'}\n❌ Antes: ${d.oldDate || '—'} a las ${d.oldTime || '—'}\n✅ Ahora: ${d.newDate || ''} a las ${d.newTime || ''}\n\nConfirmar: https://drbikesydney.com.au/admin.html`;
     case 'invoice_pdf_failed':
       return `⚠️ Factura sin PDF adjunto\n\nDiego, el PDF de la factura no se pudo generar. El cliente igual recibió el email con el resumen del servicio, pero sin el adjunto.\n\n👤 ${d.clientName || 'Cliente'}\n🔧 ${d.service || 'Servicio'}\n🧾 ${d.invoiceNumber || '—'}\n\nRevisar: https://drbikesydney.com.au/admin.html`;
+    case 'shop_order': {
+      // Tienda LEBYCLE (api/_shop.js). Llega solo desde nuestro servidor, una
+      // vez por pedido, cuando Stripe confirma el cobro. Lo que sigue es
+      // trabajo de Diego: pedirle las piezas a LEBYCLE.
+      const lines = (Array.isArray(d.lines) ? d.lines : [])
+        .slice(0, 30)
+        .map((l) => `• ${String(l).slice(0, 160)}`)
+        .join('\n');
+      return `🛒 Pedido de la tienda PAGADO${d.test ? ' (PRUEBA: no se cobró dinero)' : ''}\n\n#${d.ref || '—'}\n👤 ${d.clientName || 'Cliente'}${d.phone ? ' · ' + d.phone : ''}\n✉️ ${d.email || '—'}\n📍 ${d.address || '—'}\n\n${lines}\n\n💰 $${d.total || '—'} AUD\n\nAhora: pedirlo a LEBYCLE.`;
+    }
     default:
       return null;
   }
@@ -227,8 +249,10 @@ async function handleWhatsApp(req, res) {
       'reminder',
       'new_booking',
       'client_cancelled',
+      'client_rescheduled',
       'noshow_alert',
       'invoice_pdf_failed',
+      'shop_order',
     ].includes(template)
   ) {
     return res.status(400).json({ error: 'Invalid template' });

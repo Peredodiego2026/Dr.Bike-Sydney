@@ -15,6 +15,17 @@ import {
   MAX_JSON_BYTES,
 } from './_backup.js';
 import { withSentry } from './_sentry.js';
+import {
+  emailFrame,
+  emailButton,
+  greeting,
+  INK,
+  MUTED,
+  RULE,
+  PAPER,
+  BLUE,
+} from './_email-frame.js';
+import { translateEmailHtml, translateEmailSubject, emailLocale } from './_email-i18n.js';
 
 // api/send-cron.js — All scheduled/cron email jobs in one function
 // Routes: ?type=birthday | reengagement | abandoned | service
@@ -192,9 +203,14 @@ async function handleAbandoned(req, res) {
   const { data: bookings, error } = await sb
     .from('bookings')
     .select(
-      'id, client_email, client_name, service_name, service_price, scheduled_date, scheduled_time, address'
+      'id, client_email, client_name, client_lang, service_name, service_price, scheduled_date, scheduled_time, address'
     )
     .eq('status', 'pending')
+    // Unpaid only. A paid booking also sits in 'pending' until someone
+    // confirms it, and this used to tell those clients they "didn't complete"
+    // a booking they had paid for - Andrew Madry, 28-oct-2026, $35 charged.
+    // Same line api/_slot-hold.js draws between a hold and a real booking.
+    .is('stripe_payment_intent_id', null)
     .or('abandoned_recovery_sent.is.null,abandoned_recovery_sent.eq.false')
     .lte('created_at', oneHourAgo)
     .gte('created_at', oneDayAgo);
@@ -204,13 +220,6 @@ async function handleAbandoned(req, res) {
   let sent = 0;
   for (const b of bookings || []) {
     if (!b.client_email) continue;
-    const dateLabel = b.scheduled_date
-      ? new Date(b.scheduled_date).toLocaleDateString('en-AU', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-        })
-      : '';
     const r = await fetch(`${BASE}/api/send-email`, {
       method: 'POST',
       headers: {
@@ -221,10 +230,12 @@ async function handleAbandoned(req, res) {
         to: b.client_email,
         name: b.client_name || b.client_email.split('@')[0],
         service: b.service_name,
-        date: dateLabel,
+        // Raw, so send-email writes it in the client's language.
+        date: b.scheduled_date || '',
         time: b.scheduled_time,
         price: b.service_price || 0,
         bookingId: b.id,
+        lang: b.client_lang || 'en',
         type: 'abandoned_recovery',
       }),
     }).catch((e) => ({ ok: false, _err: e.message }));
@@ -284,13 +295,6 @@ async function handleAbandonedCheckout(req, res) {
   for (const a of attempts) {
     const p = byId.get(a.client_id);
     if (!p?.email) continue;
-    const dateLabel = a.scheduled_date
-      ? new Date(a.scheduled_date).toLocaleDateString('en-AU', {
-          weekday: 'short',
-          day: 'numeric',
-          month: 'short',
-        })
-      : '';
     // Reuses the abandoned_recovery template: it already says "you started
     // booking X and didn't finish", already exists in en/es/zh, and never used
     // the booking id - it links to the site, which is exactly right here since
@@ -305,7 +309,8 @@ async function handleAbandonedCheckout(req, res) {
         to: p.email,
         name: p.full_name || p.email.split('@')[0],
         service: a.service_name || 'your service',
-        date: dateLabel,
+        // Raw, so send-email writes it in the client's language.
+        date: a.scheduled_date || '',
         time: a.scheduled_time || '',
         price: a.service_price || 0,
         lang: p.preferred_lang || 'en',
@@ -337,7 +342,7 @@ async function handleAdvanceReminders(req, res) {
   const { data: bookings, error } = await sb
     .from('bookings')
     .select(
-      'id, client_email, client_phone, client_name, service_name, scheduled_date, scheduled_time, address, suburb'
+      'id, client_email, client_phone, client_name, client_lang, service_name, scheduled_date, scheduled_time, address, suburb'
     )
     .eq('scheduled_date', targetDate)
     .in('status', ['pending', 'confirmed'])
@@ -364,9 +369,11 @@ async function handleAdvanceReminders(req, res) {
               to: b.client_email,
               name: b.client_name || b.client_email.split('@')[0],
               service: b.service_name,
-              date: dateLabel,
+              // Raw, so send-email writes it in the client's language.
+              date: b.scheduled_date,
               time: b.scheduled_time,
               bookingId: b.id,
+              lang: b.client_lang || 'en',
               type: 'upcoming',
             }),
           })
@@ -879,7 +886,11 @@ async function handleServiceReminders(req, res) {
       (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]
     );
 
-  async function sendReminder(email, name, serviceName, subject, bodyHtml) {
+  // The tip under the text, the same box in both reminders.
+  const tip = (text) =>
+    `<div style="background:${PAPER};border-left:3px solid ${BLUE};padding:12px 16px;border-radius:0 8px 8px 0;font-size:13px;color:${INK}">${text}</div>`;
+
+  async function sendReminder(email, lang, subject, title, bodyHtml) {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -889,22 +900,14 @@ async function handleServiceReminders(req, res) {
       body: JSON.stringify({
         from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
         to: email,
-        subject,
-        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:560px;margin:0 auto;background:#fff">
-          <div style="background:#0D1F3C;padding:28px 32px;display:flex;align-items:center;gap:12px">
-            <img src="https://drbikesydney.com.au/images/logo-db.png" alt="Dr. Bike Sydney" height="28" style="width:auto;display:block">
-            <span style="color:#fff;font-size:18px;font-weight:700">Dr. Bike Sydney</span>
-          </div>
-          <div style="padding:32px">
-            ${bodyHtml}
-            <div style="margin-top:28px">
-              <a href="https://drbikesydney.com.au" style="display:inline-block;background:#2563EB;color:#fff;padding:13px 28px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:700">Book Your Next Service →</a>
-            </div>
-          </div>
-          <div style="padding:16px 32px;background:#F8FAFC;font-size:12px;color:#94A3B8;text-align:center">
-            Dr. Bike Sydney · <a href="mailto:contact@drbikesydney.com.au" style="color:#475569;text-decoration:none">contact@drbikesydney.com.au</a> · 0433 963 250
-          </div>
-        </div>`,
+        subject: translateEmailSubject(subject, lang),
+        html: translateEmailHtml(
+          emailFrame({
+            title,
+            body: `${bodyHtml}<p style="margin:26px 0 0">${emailButton('https://drbikesydney.com.au', 'Book your next service →')}</p>`,
+          }),
+          lang
+        ),
       }),
     }).catch((e) => ({ ok: false, _err: e.message }));
     if (!r.ok) logSendFailure('service-reminder', r, email);
@@ -921,7 +924,7 @@ async function handleServiceReminders(req, res) {
     const { data: dateBased } = await sb
       .from('bookings')
       .select(
-        'id, service_name, scheduled_date, next_service_date, client_email, client_name, client_id'
+        'id, service_name, scheduled_date, next_service_date, client_email, client_name, client_id, client_lang'
       )
       .eq('status', 'completed')
       .not('next_service_date', 'is', null)
@@ -932,27 +935,22 @@ async function handleServiceReminders(req, res) {
     for (const b of dateBased || []) {
       const email = b.client_email;
       if (!email) continue;
-      const name = esc(b.client_name?.split(' ')[0] || 'there');
+      const name = esc(b.client_name?.split(' ')[0] || '');
       const svc = esc(b.service_name || 'service');
-      const dateLabel = new Date(b.next_service_date).toLocaleDateString('en-AU', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-      });
+      const dateLabel = new Date(b.next_service_date).toLocaleDateString(
+        emailLocale(b.client_lang),
+        { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }
+      );
       const daysLeft = Math.ceil((new Date(b.next_service_date) - now) / (1000 * 60 * 60 * 24));
+      // No day count in the copy: "in 1 day / 2 days" is a plural the string
+      // replacement cannot translate.
       const ok = await sendReminder(
         email,
-        name,
-        svc,
+        b.client_lang,
         `Your mechanic recommends a service soon — ${dateLabel}`,
-        `<h2 style="color:#0D1F3C;margin:0 0 12px">Hi ${name}!</h2>
-         <p style="color:#475569;line-height:1.7;margin:0 0 16px">
-           Your mechanic recommended scheduling your next <strong>${svc}</strong> service soon.
-           ${daysLeft <= 2 ? '<br><span style="color:#CF2020;font-weight:600">Your recommended service date is in ' + daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + '.</span>' : 'The recommended date is in <strong>' + daysLeft + ' days</strong> (' + dateLabel + ').'}
-         </p>
-         <div style="background:#EEF3FC;border-left:3px solid #2563EB;padding:12px 16px;border-radius:0 8px 8px 0;font-size:13px;color:#2563EB">
-           Regular servicing keeps your bike safe and extends the life of components.
-         </div>`
+        `${greeting(name)}, your next service is coming up`,
+        `<p style="margin:0 0 16px">Your mechanic recommended booking your next <strong style="color:${INK}">${svc}</strong> by <strong style="color:${INK}">${dateLabel}</strong>.${daysLeft <= 2 ? '<br><span style="color:#CF2020;font-weight:600">That date is almost here.</span>' : ''}</p>
+         ${tip('Regular servicing keeps your bike safe and extends the life of components.')}`
       );
       if (ok) {
         await sb
@@ -987,7 +985,7 @@ async function handleServiceReminders(req, res) {
 
       const { data } = await sb
         .from('bookings')
-        .select('id, service_name, scheduled_date, client_email, client_name')
+        .select('id, service_name, scheduled_date, client_email, client_name, client_lang')
         .eq('status', 'completed')
         .is('next_service_date', null)
         .is('next_service_reminder_sent', null)
@@ -998,21 +996,18 @@ async function handleServiceReminders(req, res) {
       for (const b of data || []) {
         const email = b.client_email;
         if (!email) continue;
-        const name = esc(b.client_name?.split(' ')[0] || 'there');
+        const name = esc(b.client_name?.split(' ')[0] || '');
         const svc = esc(b.service_name || 'service');
         const ok = await sendReminder(
           email,
-          name,
-          svc,
+          b.client_lang,
           `Time for your next bike service — ${months} months since your ${svc}`,
-          `<h2 style="color:#0D1F3C;margin:0 0 12px">Hi ${name}, time for a service! 🔧</h2>
-           <p style="color:#475569;line-height:1.7;margin:0 0 16px">
-             It's been about <strong>${months} months</strong> since your <strong>${svc}</strong>.
+          `${greeting(name)}, time for a service!`,
+          `<p style="margin:0 0 16px">
+             It's been about <strong style="color:${INK}">${months} months</strong> since your <strong style="color:${INK}">${svc}</strong>.
              Regular servicing keeps your bike running smoothly and prevents costly repairs.
            </p>
-           <div style="background:#EEF3FC;border-left:3px solid #2563EB;padding:12px 16px;border-radius:0 8px 8px 0;font-size:13px;color:#2563EB">
-             Book now and we'll come to you — home, office or local park across Sydney.
-           </div>`
+           ${tip("Book now and we'll come to you — home, office or local park across Sydney.")}`
         );
         if (ok) {
           await sb
@@ -1088,18 +1083,19 @@ async function handleUpsell(req, res) {
   const sb = makeSb();
   const { data: booking } = await sb
     .from('bookings')
-    .select('service_name, profiles(email, full_name)')
+    .select('service_name, client_lang, profiles(email, full_name)')
     .eq('id', bookingId)
     .single();
   if (!booking?.profiles?.email) return res.status(404).json({ error: 'Booking not found' });
 
   const email = booking.profiles.email;
-  const name = (booking.profiles.full_name?.split(' ')[0] || 'there').replace(/[<>&"']/g, '');
+  const lang = booking.client_lang;
+  const name = (booking.profiles.full_name?.split(' ')[0] || '').replace(/[<>&"']/g, '');
   const rows = criticalItems
     .filter((i) => ITEMS[i])
     .map((i) => {
       const u = ITEMS[i];
-      return `<tr><td style="padding:10px 12px;border-bottom:1px solid #E2E8F0"><strong>${u.label}</strong><br><span style="font-size:12px;color:#475569">${u.desc}</span></td><td style="padding:10px 12px;border-bottom:1px solid #E2E8F0;text-align:right;font-weight:700;color:#0A58CA">$${u.price}</td></tr>`;
+      return `<tr><td style="padding:12px;border-top:1px solid ${RULE};color:${INK}"><strong>${u.label}</strong><br><span style="font-size:12px;color:${MUTED}">${u.desc}</span></td><td style="padding:12px;border-top:1px solid ${RULE};text-align:right;font-weight:700;color:${BLUE};white-space:nowrap">$${u.price}</td></tr>`;
     })
     .join('');
   if (!rows) return res.status(200).json({ success: true, sent: false });
@@ -1113,17 +1109,22 @@ async function handleUpsell(req, res) {
     body: JSON.stringify({
       from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
       to: email,
-      subject: `Your mechanic found items needing attention — ${booking.service_name || 'your service'}`,
-      html: `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto">
-        <div style="background:#0D1F3C;padding:24px;text-align:center"><h1 style="color:#fff;font-size:20px;margin:0">DR BIKE SYDNEY</h1></div>
-        <div style="padding:32px 24px">
-          <h2 style="color:#0D1F3C">Hi ${name}, your mechanic found some things that need attention 🔧</h2>
-          <table style="width:100%;border-collapse:collapse;margin:20px 0;border:1px solid #E2E8F0"><thead><tr style="background:#F8FAFC"><th style="padding:10px 12px;text-align:left;font-size:13px;color:#475569">Recommended Service</th><th style="padding:10px 12px;text-align:right;font-size:13px;color:#475569">Price</th></tr></thead><tbody>${rows}</tbody></table>
-          <p style="color:#475569;line-height:1.7;font-size:14px">Call <a href="tel:+61433963250">0433 963 250</a> to add these to your current service.</p>
-          <a href="https://drbikesydney.com.au" style="display:inline-block;background:#0A58CA;color:#fff;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:700">Book Follow-Up →</a>
-        </div>
-        <div style="padding:16px;background:#F8FAFC;font-size:12px;color:#94A3B8;text-align:center">Dr. Bike Sydney · contact@drbikesydney.com.au</div>
-      </div>`,
+      subject: translateEmailSubject(
+        `Your mechanic found items needing attention — ${booking.service_name || 'your service'}`,
+        lang
+      ),
+      html: translateEmailHtml(
+        emailFrame({
+          title: `${greeting(name)}, your mechanic found a few things that need attention`,
+          body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid ${RULE};margin:0 0 20px">
+            <tr><th bgcolor="${PAPER}" style="padding:10px 12px;background:${PAPER};text-align:left;font-size:12px;color:${MUTED}">Recommended service</th><th bgcolor="${PAPER}" style="padding:10px 12px;background:${PAPER};text-align:right;font-size:12px;color:${MUTED}">Price</th></tr>
+            ${rows}
+          </table>
+          <p style="margin:0 0 24px">To add these to your current service, call <a href="tel:+61433963250" style="color:${BLUE};font-weight:600">0433 963 250</a>.</p>
+          <p style="margin:0">${emailButton('https://drbikesydney.com.au', 'Book a follow-up →')}</p>`,
+        }),
+        lang
+      ),
     }),
   });
   return res.status(resp.ok ? 200 : 500).json({ success: resp.ok, sent: resp.ok });
@@ -1167,8 +1168,12 @@ async function handleB2B(req, res) {
       body: JSON.stringify(payload),
     });
 
+  // The email to Diego IS the lead - nothing else stores it. Until 2026-11-02
+  // this answered 200 whatever Resend said (fetch only throws on a network
+  // error), so a refused send left the client on "Enquiry sent!" and the
+  // enquiry nowhere. Now the page hears about it and shows its error.
   try {
-    await send({
+    const r = await send({
       from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
       to: 'contact@drbikesydney.com.au',
       subject: `New B2B Fleet Enquiry — ${businessName} (${fleetSize} bikes)`,
@@ -1178,23 +1183,38 @@ async function handleB2B(req, res) {
         <tr><td style="padding:8px;border-bottom:1px solid #E2E8F0;font-weight:600">Email</td><td style="padding:8px;border-bottom:1px solid #E2E8F0">${email}</td></tr>
         <tr><td style="padding:8px;border-bottom:1px solid #E2E8F0;font-weight:600">Fleet / Frequency</td><td style="padding:8px;border-bottom:1px solid #E2E8F0">${fleetSize} bikes · ${frequency || 'N/A'}</td></tr>
         <tr><td style="padding:8px;font-weight:600">Notes</td><td style="padding:8px">${notes || 'N/A'}</td></tr>
-      </table><p style="color:#475569;margin-top:16px">Reply within 2 business hours.</p>`,
+      </table><p style="color:#475569;margin-top:16px">Reply within one business day.</p>`,
     });
-    await send({
+    if (!r.ok) throw new Error(`Resend ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  } catch (e) {
+    console.error('[b2b] enquiry email to Diego failed:', e.message);
+    return res.status(500).json({
+      error:
+        'We could not send your enquiry. Please email contact@drbikesydney.com.au or call 0433 963 250.',
+    });
+  }
+
+  // The echo to the client is a courtesy: Diego already has the lead, so a
+  // failure here is logged, not reported back as a failed enquiry.
+  try {
+    // The form sends the page's language: business.html and its es/ and zh/
+    // copies, and the landing's fleet form.
+    const lang = req.body?.lang;
+    const r = await send({
       from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
       to: email,
-      subject: `We received your fleet enquiry — Dr. Bike Sydney`,
-      html: `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto">
-        <div style="background:#0D1F3C;padding:24px;text-align:center"><h1 style="color:#fff;font-size:20px;margin:0">DR BIKE SYDNEY</h1></div>
-        <div style="padding:32px 24px">
-          <h2>Thanks for your enquiry, ${contactName}!</h2>
-          <p style="color:#475569;line-height:1.7">We received your fleet enquiry for <strong>${businessName}</strong> (${fleetSize} bikes). We'll get back to you within <strong>2 business hours</strong> (Mon–Sat 8am–6pm AEST).</p>
-        </div>
-        <div style="padding:16px;background:#F8FAFC;font-size:12px;color:#94A3B8;text-align:center">Dr. Bike Sydney · contact@drbikesydney.com.au</div>
-      </div>`,
+      subject: translateEmailSubject(`We received your fleet enquiry — Dr. Bike Sydney`, lang),
+      html: translateEmailHtml(
+        emailFrame({
+          title: `Thanks for your enquiry, ${contactName}`,
+          body: `<p style="margin:0">We received your fleet enquiry for <strong style="color:${INK}">${businessName}</strong> (${fleetSize} bikes). We'll get back to you within <strong style="color:${INK}">one business day</strong>.</p>`,
+        }),
+        lang
+      ),
     });
+    if (!r.ok) throw new Error(`Resend ${r.status}: ${(await r.text()).slice(0, 200)}`);
   } catch (e) {
-    console.error('[b2b]', e.message);
+    console.error('[b2b] confirmation to the client failed:', e.message);
   }
   return res.status(200).json({ success: true });
 }

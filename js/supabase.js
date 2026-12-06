@@ -39,9 +39,13 @@ function withDeadline(promise, label) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 // Rejects rather than returning something plausible - same contract as
 // getAvailableSlots below, and for the same reason.
+// Only services Admin has not hidden (`active` false). Hidden is not deleted:
+// the row, its price and every booking that names it stay, and ticking it
+// visible again brings it back here. NULL counts as visible - the column
+// predates the switch.
 export async function getServices() {
   const { data, error } = await withDeadline(
-    sb.from('services').select('*').order('price'),
+    sb.from('services').select('*').not('active', 'is', false).order('price'),
     'services'
   );
   if (error) throw new Error(error.message || 'services fetch failed');
@@ -49,11 +53,17 @@ export async function getServices() {
   return data;
 }
 
-export async function getAvailableSlots(date, serviceId) {
+// serviceName is for callers that only have the booking (bookings store the
+// name, not the id): the endpoint needs the service to know how long the job is.
+export async function getAvailableSlots(date, serviceId, serviceName) {
   // No fallback to "all available" here on purpose: a failed check must never
   // let a client see a slot as bookable that we couldn't actually verify -
   // callers must handle the rejection (show retry, not a slot grid).
-  const svcParam = serviceId ? `&serviceId=${encodeURIComponent(serviceId)}` : '';
+  const svcParam = serviceId
+    ? `&serviceId=${encodeURIComponent(serviceId)}`
+    : serviceName
+      ? `&serviceName=${encodeURIComponent(serviceName)}`
+      : '';
   const res = await fetch(
     `/api/auth?role=get-availability&date=${encodeURIComponent(date)}${svcParam}`
   );
@@ -117,7 +127,8 @@ export async function submitReview(
   comment,
   photoBase64,
   trackingToken,
-  photoWebOk = false
+  photoWebOk = false,
+  photoThumbBase64 = null
 ) {
   const {
     data: { session },
@@ -136,6 +147,7 @@ export async function submitReview(
       comment,
       photo_base64: photoBase64 || null,
       photo_web_ok: photoWebOk === true,
+      photo_thumb_base64: photoBase64 ? photoThumbBase64 || null : null,
     }),
   });
   const data = await resp.json();

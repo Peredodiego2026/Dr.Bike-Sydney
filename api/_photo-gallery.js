@@ -229,6 +229,37 @@ export async function copyToShowcase(src, { supabaseUrl, serviceKey, fetchImpl =
   return put.ok;
 }
 
+// The landing carousel shows these copies to every visitor who scrolls that
+// far, and Supabase egress is the plan's tightest limit (6.4GB of 5GB used in
+// Sept 2026). So Admin sends a web-sized JPEG it made in the browser (about
+// 1200px, a fraction of the original's weight) and that is what goes public.
+// Only a real JPEG under the cap is accepted; anything else returns false and
+// the caller copies the original instead.
+export const SHOWCASE_WEB_MAX_BYTES = 1_500_000;
+export async function uploadToShowcase(
+  src,
+  base64,
+  { supabaseUrl, serviceKey, fetchImpl = fetch }
+) {
+  const body = Buffer.from(String(base64 || '').replace(/^data:image\/\w+;base64,/, ''), 'base64');
+  const isJpeg = body.length > 3 && body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff;
+  if (!isJpeg || body.length > SHOWCASE_WEB_MAX_BYTES) return false;
+  const dest = `${SHOWCASE_FOLDER}/${showcaseName(src)}`;
+  const put = await fetchImpl(`${supabaseUrl}/storage/v1/object/${SHOWCASE_BUCKET}/${dest}`, {
+    method: 'POST',
+    headers: hdrs(serviceKey, {
+      'Content-Type': 'image/jpeg',
+      'x-upsert': 'true',
+      // A returning visitor's browser keeps it for a week instead of
+      // downloading it again - the name never points at a different photo.
+      'cache-control': 'max-age=604800',
+    }),
+    body,
+  });
+  if (!put.ok) console.warn(`[photo-gallery] could not write web copy ${dest}: HTTP ${put.status}`);
+  return put.ok;
+}
+
 // Deletes copies from `showcase/`. Never anything else: the names are checked
 // against the shape showcaseName() produces before they reach Storage.
 export async function removeFromShowcase(names, { supabaseUrl, serviceKey, fetchImpl = fetch }) {
@@ -266,18 +297,26 @@ export function settleOrder(saved, listed) {
   return out;
 }
 
-export async function readOrder({ supabaseUrl, serviceKey, fetchImpl = fetch }) {
+// `missing` is true only when Storage says the file is not there (it answers
+// 400 for that, sometimes 404) - never for an error that might hide a real
+// order, so a caller can safely create it then.
+export async function readOrderFile({ supabaseUrl, serviceKey, fetchImpl = fetch }) {
   try {
     const r = await fetchImpl(
       `${supabaseUrl}/storage/v1/object/authenticated/${SHOWCASE_BUCKET}/${ORDER_FILE}`,
       { headers: hdrs(serviceKey) }
     );
-    if (!r.ok) return [];
+    if (!r.ok) return { order: [], missing: r.status === 400 || r.status === 404 };
     const d = await r.json();
-    return Array.isArray(d?.order) ? d.order.filter(isShowcaseName) : [];
-  } catch {
-    return [];
+    return { order: Array.isArray(d?.order) ? d.order.filter(isShowcaseName) : [], missing: false };
+  } catch (e) {
+    console.warn('[photo-gallery] could not read the website order:', e.message);
+    return { order: [], missing: false };
   }
+}
+
+export async function readOrder(opts) {
+  return (await readOrderFile(opts)).order;
 }
 
 export async function writeOrder(order, { supabaseUrl, serviceKey, fetchImpl = fetch }) {

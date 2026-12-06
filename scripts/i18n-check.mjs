@@ -30,17 +30,23 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 // Surfaces whose English text must exist in the shared dictionary. The generated
 // suburb pages are not here: they are emitted per language by
 // scripts/generate-suburb-pages.mjs, so they cannot drift out of sync.
-const HTML_SURFACES = ['index.html', 'landing.html', 'track.html'];
+const HTML_SURFACES = ['index.html', 'landing.html', 'track.html', 'shop.html', 'reviews.html'];
 // js/landing-inline.js is every classic inline <script> landing.html used to
 // carry, extracted verbatim (docs/PENDIENTES.md 3.2) - same innerHTML-string
 // style as js/app.js, so it needs the same check. js/landing-modules.js (the
 // other extracted file) builds its UI from imported data, not hardcoded
 // strings, so it has nothing for stringsFromJs to find - left out on purpose,
 // not an oversight.
-const JS_SURFACES = ['js/app.js', 'js/components.js', 'js/landing-inline.js', 'js/gift-card.js'];
+const JS_SURFACES = ['js/app.js', 'js/components.js', 'js/landing-inline.js', 'js/gift-card.js', 'js/parts-prices.js', 'js/shop-ui.js', 'js/shop-desktop.js', 'js/shop-pay.js', 'js/reviews-page.js'];
 
 // Strings that stay in English on purpose.
 const ALLOWED = new Set([
+  // La tienda de escritorio: la marca, el telefono, y un texto provisorio que
+  // Diego tiene que reemplazar por el plazo real (no se traduce un recordatorio).
+  'LEBYCLE',
+  'Dr. Bike Sydney ·',
+  'WhatsApp 0433 963 250',
+  '[CONFIRMAR PLAZO DE ENTREGA]',
   // The gift card's own face: a brand lockup and an example address, both of
   // which read the same in every language.
   'DR. BIKE SYDNEY',
@@ -53,6 +59,10 @@ const ALLOWED = new Set([
   'Shaun Murphy',
   'Amazing service! Super friendly, professional and efficient. They fixed my bike brakes perfectly and did a great job with the service. Highly recommend!',
   'Our electric bike has been regularly serviced and highly recommended these guys. Quick and courteous.',
+  'Sofia Etchart',
+  'The best fixing bikes! I didn’t know what happened but he figured out in 20 minutes! I strongly recommend him',
+  'Quentin Darcheville',
+  'J’ai contacté Dr Bike Sydney pour un problème de frein sur mon vélo. Le rendez-vous a été facile à organiser et le technicien est venu directement chez moi avec tout le matériel nécessaire. Il a rapidement identifié le problème, fait les réglages et vérifié que tout fonctionnait correctement avant de repartir. Très pratique de ne pas avoir à transporter le vélo jusqu’à un magasin. Service rapide et professionnel, je recommande.',
   // Brand and people
   'Dr. Bike Sydney',
   'Dr. Bike',
@@ -84,6 +94,10 @@ const ALLOWED = new Set([
   'Color',
   // Contact details, codes and sample placeholders
   'contact@drbikesydney.com.au',
+  // The same address with a <wbr> in it, so it can wrap in index.html's
+  // three-column phone footer: two text nodes.
+  'contact@',
+  'drbikesydney.com.au',
   'your@email.com',
   'your@email.com.au',
   'jane@acme.com',

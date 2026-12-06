@@ -39,14 +39,12 @@
     // Matching is case-sensitive, so without this line the card detaches from
     // the table and freezes at its hardcoded price forever.
     'E-Bike Service': 'E-bike service',
-    'Flat Tyre Repair': 'Tyre / Tube Install',
     'Wheel Truing - Minor': 'Wheel Truing — Minor',
     'Wheel Truing - Major': 'Wheel Truing — Major',
     'Brake Pad Replacement': 'Brake Pad Install',
     'Hydraulic Bleed': 'Brake Bleed',
     'Chain Replacement': 'Chain Install',
     'Cassette/Freewheel Swap': 'Cassette Install',
-    'Cable & Housing': 'External Cable Install',
     'Handlebar Tape': 'Bar Tape Install',
     'Bottom Bracket Service': 'Bottom Bracket Install',
   };
@@ -70,15 +68,77 @@
 
   // Emergency Service is priced 0 - it is a "call us and we quote you" path,
   // not a free job - so a plain minimum would publish "From $0", which reads as
-  // free. Zero-priced rows are excluded rather than assumed away.
+  // free. Zero-priced rows are excluded rather than assumed away, and so are
+  // hidden ones: a floor nobody can book is not a floor.
   function cheapestPrice(services) {
-    const priced = services.map((s) => Number(s.price)).filter((p) => p > 0);
+    const priced = services
+      .filter((s) => s.active !== false)
+      .map((s) => Number(s.price))
+      .filter((p) => p > 0);
     return priced.length ? Math.min(...priced) : null;
+  }
+
+  // The structured data follows the cards: an offer for a hidden service is
+  // dropped from the page's JSON-LD, so a search result never quotes a price
+  // for something nobody can book. Google reads JSON-LD from the rendered page,
+  // so rewriting it here reaches Google the same way hiding the card does, and
+  // the static HTML still holds the offer for when the service comes back.
+  // `hidden` has catalog names plus the headings of the cards hidden on this
+  // page: the translated suburb pages name their offers exactly like their
+  // cards ("Ajuste"), not like the table ("Tune-Up").
+  function dropHiddenOffers(hidden) {
+    if (!hidden.size) return;
+    const keep = (offer) => {
+      const name = offer?.itemOffered?.name ?? offer?.name;
+      return !(hidden.has(name) || hidden.has(NAME_MAP[name]));
+    };
+    document.querySelectorAll('script[type="application/ld+json"]').forEach((el) => {
+      let data;
+      try {
+        data = JSON.parse(el.textContent);
+      } catch (e) {
+        console.warn('[live-prices] unreadable structured data left as is (' + e.message + ')');
+        return;
+      }
+      const catalog = data?.hasOfferCatalog;
+      const lists = [
+        [data, 'offers'],
+        [catalog, 'itemListElement'],
+      ].filter(([owner, key]) => Array.isArray(owner?.[key]));
+      let changed = false;
+      for (const [owner, key] of lists) {
+        const kept = owner[key].filter(keep);
+        if (kept.length !== owner[key].length) {
+          owner[key] = kept;
+          changed = true;
+        }
+      }
+      if (changed) el.textContent = JSON.stringify(data);
+    });
+  }
+
+  // A grid whose every card is hidden goes too, with the heading above it.
+  // Otherwise "Suspension" sits over an empty space while both of its services
+  // are unticked in Admin (Diego, 7-nov-2026), and it comes back on its own
+  // the day one of them is ticked again.
+  function hideEmptySections(cards) {
+    const grids = new Set();
+    cards.forEach((card) => card.parentElement && grids.add(card.parentElement));
+    grids.forEach((grid) => {
+      const all = Array.from(grid.querySelectorAll('.service-card, .svc-card'));
+      if (!all.every((card) => card.style.display === 'none')) return;
+      grid.style.display = 'none';
+      const heading = grid.previousElementSibling;
+      if (heading && heading.tagName === 'H3') heading.style.display = 'none';
+    });
   }
 
   async function syncPrices() {
     const cards = document.querySelectorAll('.service-card, .svc-card');
-    if (!cards.length) return;
+    // A lone price outside any card names its service in data-live-price,
+    // by its catalog name (index.html's hero data bar: "Tune-Up").
+    const loose = document.querySelectorAll('[data-live-price]');
+    if (!cards.length && !loose.length) return;
 
     // Every bail-out below leaves the whole grid on the static prices baked into
     // the HTML. That is the right behaviour - a blank price is worse than a
@@ -87,7 +147,7 @@
     // failure mode MOCK_SERVICES was deleted for; it must at least say so.
     let services;
     try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/services?select=name,price`, {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/services?select=name,price,active`, {
         headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
       });
       if (!res.ok) {
@@ -108,6 +168,7 @@
       return;
     }
 
+    const hidden = new Set(services.filter((s) => s.active === false).map((s) => s.name));
     cards.forEach((card) => {
       const heading = card.querySelector('h3, .service-name, .svc-name');
       const priceEl = card.querySelector('.price, .service-price, .svc-price');
@@ -138,6 +199,16 @@
         card.dataset.service || window.__drbikeI18n?.sourceOf?.(rendered) || rendered;
       const lookupName = NAME_MAP[cardName] || cardName;
       const match = services.find((s) => s.name === lookupName);
+      // Hidden in Admin: the card goes too, so nobody is offered a service the
+      // booking wizard will not list. style, not the hidden attribute - the
+      // card classes set display themselves and would win over [hidden]. The
+      // card is still in the HTML, so making the service visible again brings
+      // it back on the next load with nothing to re-add.
+      if (match && match.active === false) {
+        card.style.display = 'none';
+        hidden.add(rendered);
+        return;
+      }
       if (match && typeof match.price === 'number') {
         priceEl.textContent = showsFloor ? fromLabel() + ' $' + match.price : '$' + match.price;
       } else {
@@ -146,6 +217,18 @@
         );
       }
     });
+    hideEmptySections(cards);
+    loose.forEach((el) => {
+      const match = services.find((s) => s.name === el.dataset.livePrice);
+      if (match && match.active !== false && typeof match.price === 'number') {
+        el.textContent = '$' + match.price;
+      } else {
+        console.warn(
+          '[live-prices] no live price for "' + el.dataset.livePrice + '" - showing static price'
+        );
+      }
+    });
+    dropHiddenOffers(hidden);
   }
 
   if (document.readyState === 'loading') {

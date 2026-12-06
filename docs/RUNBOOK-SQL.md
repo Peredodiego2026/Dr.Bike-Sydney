@@ -28,6 +28,94 @@ consulta responde una sola pregunta - si falta correr un script - y nada mas.
 
 ---
 
+## NUEVO (01-nov-2026): historial de cambios de fecha de cada reserva
+
+**Correr `scripts/add-booking-reschedules.sql` cuando quieras: el orden da igual.**
+Crea `booking_reschedules`: una fila cada vez que una reserva cambia de fecha u
+hora, con la fecha anterior, la nueva y quien la cambio (`admin` o `client`).
+Sin la tabla todo funciona igual, incluido el correo al cliente; solo no queda
+el historial. Seguro de correr dos veces. Verificacion al pie del script: tiene
+que dar `true | true`.
+
+---
+
+## NUEVO (25-oct-2026): una gift card usada cuenta como venta
+
+**Correr `scripts/add-gift-applied.sql` primero y mergear su PR despues.**
+Agrega `bookings.gift_applied` (la parte de una reserva que se pago con gift card)
+y la completa para las reservas que ya usaron una. Finanzas la suma a la
+facturacion y al BAS. Seguro de correr dos veces. Verificacion al pie del
+script: tiene que dar `true | 0`.
+
+---
+
+## NUEVO (25-oct-2026): el costo de los repuestos, fuera del alcance del cliente
+
+**Primero mergear el PR, despues correr `scripts/add-booking-costs-private.sql`.**
+Crea `booking_costs` (solo el admin la puede leer), copia ahi el costo de cada
+trabajo y lo saca de `bookings`, que el cliente si puede leer. No se pierde nada:
+copia primero, borra despues y solo donde la copia es identica. Seguro de correr
+dos veces. Verificacion al pie del script: tiene que dar `true | true | 0`.
+
+---
+
+## NUEVO (25-oct-2026): +$10 a todos los servicios y a la visita
+
+**Hay que correr `scripts/raise-prices-10.sql` una vez, y mergear su PR justo
+despues** (primero el SQL, despues el merge). Sube $10 cada servicio con precio
+(el de $0 no) y cada zona de `callout_zones`. Seguro de correr dos veces: cada
+tabla se sube solo si sigue en el precio viejo. Verificacion al pie del script:
+tiene que dar `119 | 27 | 379 | 35 / 45 / 55 / 65 / 75`.
+
+---
+
+## NUEVO (24-oct-2026): nota en cada movimiento de stock
+
+**Hay que correr `scripts/add-stock-movement-notes.sql` una vez** (despues del
+de "repuestos se desactivan"). Idempotente. Agrega la columna `note` al
+historial de stock (el motivo de un ajuste: rota, perdida, conteo mal hecho; o
+el proveedor de una reposicion) y le suma ese parametro a `adjust_part_stock`.
+Antes de correrlo la app funciona igual; las notas simplemente no se guardan.
+Verificacion al pie del script: tiene que dar `true | 1 | 6`.
+
+---
+
+## NUEVO (23-oct-2026): repuestos se desactivan, nunca se borran
+
+**Hay que correr `scripts/add-parts-active-keep-history.sql` una vez en el SQL
+editor de Supabase**, idealmente ANTES de mergear el PR que lo trae (si no, la
+app funciona igual, pero el boton de desactivar no hace nada hasta que se corra).
+Es idempotente. Hace dos cosas:
+
+- agrega la columna `active` a `parts_inventory` (todos los repuestos quedan
+  activos): desactivar oculta un repuesto del celular del mecanico sin perderlo;
+- hace que la base **rechace borrar un repuesto que tenga historial** - antes,
+  borrarlo se llevaba todos sus movimientos. Un repuesto que nunca se movio se
+  puede seguir borrando.
+
+Al pie del script hay una consulta de verificacion: tiene que dar `true | r`.
+
+---
+
+## NUEVO (22-oct-2026): inventario - ledger de movimientos + camaras Duro
+
+**Hay que correr `scripts/add-stock-movements-and-tube-seed.sql` una vez en el
+SQL editor de Supabase.** Es idempotente (se puede correr dos veces sin
+duplicar). Agrega, SIN tocar lo que ya funciona:
+
+- la tabla `stock_movements` (historial auditable de cada cambio de stock),
+- la funcion `adjust_part_stock()` (mueve stock y escribe el historial en una
+  sola operacion; ademas puede DEVOLVER stock, para revertir un trabajo),
+- cuatro columnas de camara en `parts_inventory` (medida, valvula, largo, ancho),
+- las 61 camaras Duro (18 variantes) a costo $2 / precio $15.
+
+Al final del script hay dos consultas de verificacion: deben dar **18 variantes
+/ 61 unidades** y al menos 18 filas `initial` en el historial. Hasta que no se
+corra, los commits de codigo que vienen despues (endpoints, admin, mecanico) no
+tienen la tabla ni la funcion contra que trabajar.
+
+---
+
 ### El resultado anterior, del 2026-08-10
 
 Diego corrio la consulta de la seccion 3 contra produccion el mismo dia. **Las
@@ -113,6 +201,12 @@ se borra a mano desde Storage.
 del chat del mecanico. Hasta que exista, la app del mecanico las sigue subiendo
 al bucket publico `job-photos`, igual que siempre: el servidor contesta "no
 hay bucket" y la app cae ahi a proposito (`api/_job-photos.js`).
+
+**Desde el 24-oct-2026 este bucket tambien guarda la foto del triage**: la que
+el cliente saca de su bici en el paso 1 de la reserva, en
+`jobs/<reserva>/triage_<ts>.jpg` (seccion 13). Esa foto **no** cae al bucket
+publico si este no existe: puede mostrar la casa o la calle del cliente, asi
+que se pierde y queda en el log. Un motivo mas para crearlo.
 
 ### Como se crea (30 segundos, no es SQL)
 
@@ -342,13 +436,132 @@ with
   -- el arreglo esta simplemente inerte. Admin lo avisa en el cartel del PIN.
   union all select 47, 'add-mechanic-session-version.sql', 'escalation_contacts.session_version (rotar el PIN revoca las sesiones)',
     exists (select 1 from col where t='escalation_contacts' and c='session_version')
+  -- 48 entro el 2026-10-01 con la tienda de repuestos LEBYCLE. No alcanza con
+  -- que las tablas existan: lo que importa es que NO tengan ninguna politica.
+  -- Ahi viven los precios de compra de Diego, y con RLS encendido y cero
+  -- politicas la anon key - la que lleva cualquier navegador - no lee ni una
+  -- fila. Si algun dia aparece una politica de lectura, esta fila da FALTA, que
+  -- es exactamente lo que se quiere: seria una fuga, no una mejora.
+  union all select 48, 'shop-catalog.sql', 'shop_products y shop_variants existen, con RLS encendido y SIN politicas',
+    (exists (select 1 from col where t='shop_products' and c='slug')
+     and exists (select 1 from col where t='shop_variants' and c='sku')
+     and coalesce((select bool_and(c.relrowsecurity) from pg_class c
+                     where c.relname in ('shop_products','shop_variants')), false)
+     and not exists (select 1 from pg_policy p join pg_class c on c.oid = p.polrelid
+                       where c.relname in ('shop_products','shop_variants')))
+  -- 49 entro el 2026-10-02 con el cobro de la tienda. Las dos tablas guardan
+  -- nombre, telefono y direccion de quien compra, asi que valen las mismas
+  -- cero politicas que el catalogo: una politica mal escrita aca no filtra
+  -- precios, filtra datos personales.
+  union all select 49, 'shop-orders.sql', 'shop_orders y shop_order_items existen, con RLS encendido y SIN politicas',
+    (exists (select 1 from col where t='shop_orders' and c='payment_intent_id')
+     and exists (select 1 from col where t='shop_order_items' and c='unit_price')
+     and coalesce((select bool_and(c.relrowsecurity) from pg_class c
+                     where c.relname in ('shop_orders','shop_order_items')), false)
+     and not exists (select 1 from pg_policy p join pg_class c on c.oid = p.polrelid
+                       where c.relname in ('shop_orders','shop_order_items')))
+  -- 50 entro el 2026-10-04 con Admin > Shop Orders: el numero de pedido de
+  -- LEBYCLE, el transportista, las fechas de cada paso y el estado 'ordered'.
+  -- Sin esto el panel lista los pedidos pero no puede moverlos.
+  union all select 50, 'shop-orders-fulfillment.sql', 'shop_orders.supplier_ref, carrier, tracking_url, fechas de cada paso, y el estado ordered',
+    (exists (select 1 from col where t='shop_orders' and c='supplier_ref')
+     and exists (select 1 from col where t='shop_orders' and c='refund_id')
+     and exists (select 1 from col where t='shop_orders' and c='tracking_url')
+     and exists (select 1 from pg_constraint where conname = 'shop_orders_status_check'
+                   and pg_get_constraintdef(oid) ilike '%ordered%'))
+  -- 51 entro el 2026-10-04 con Admin > Shop Products: descripcion, stock,
+  -- destacados, fotos extra, y shop_settings (envio, plazo, reglas de precio).
+  -- shop_settings lleva el mismo cerrojo que el catalogo: cero politicas.
+  union all select 51, 'shop-catalog-admin.sql', 'shop_products.description/featured/gallery, shop_variants.stock, y shop_settings sin politicas',
+    (exists (select 1 from col where t='shop_products' and c='description')
+     and exists (select 1 from col where t='shop_products' and c='gallery')
+     and exists (select 1 from col where t='shop_variants' and c='stock')
+     and exists (select 1 from col where t='shop_settings' and c='value')
+     and coalesce((select c.relrowsecurity from pg_class c where c.relname = 'shop_settings'), false)
+     and not exists (select 1 from pg_policy p join pg_class c on c.oid = p.polrelid
+                       where c.relname = 'shop_settings'))
+  -- 52 entro el 2026-10-06: recargo de envio por producto, para los ~12
+  -- pesados (soportes, ruedas, horquillas) que perdian con la tarifa fija.
+  union all select 52, 'shop-ship-surcharge.sql', 'shop_products.ship_surcharge (recargo de envio del pesado)',
+    (exists (select 1 from col where t='shop_products' and c='ship_surcharge')
+     and exists (select 1 from pg_constraint where conname = 'shop_products_ship_surcharge_check'))
+  -- 53 entro el 2026-10-22 con el inventario: el ledger stock_movements, la
+  -- funcion adjust_part_stock (mueve stock y escribe el ledger en una sola
+  -- operacion; puede devolver stock al revertir) y las 4 columnas de camara en
+  -- parts_inventory. El seed de las 61 Duro es dato, no esquema: se verifica con
+  -- las dos consultas al pie del propio .sql, no aca.
+  union all select 53, 'add-stock-movements-and-tube-seed.sql', 'tabla stock_movements, funcion adjust_part_stock, y las 4 columnas de camara en parts_inventory',
+    (exists (select 1 from tbl where t = 'stock_movements')
+     and exists (select 1 from fn where f = 'adjust_part_stock')
+     and (select count(*) = 4 from col where t='parts_inventory'
+            and c in ('wheel_size','valve_type','valve_length_mm','width_range')))
+  -- 54 entro el 2026-10-23: los repuestos se desactivan, nunca se borran.
+  -- parts_inventory.active y la FK del historial en RESTRICT (antes CASCADE:
+  -- borrar un repuesto borraba todos sus movimientos, y Diego necesita el
+  -- historial completo para estudiar la recompra).
+  union all select 54, 'add-parts-active-keep-history.sql', 'parts_inventory.active, y el historial no se puede borrar con el repuesto (FK restrict)',
+    (exists (select 1 from col where t='parts_inventory' and c='active')
+     and exists (select 1 from pg_constraint where conname = 'stock_movements_part_id_fkey'
+                   and confdeltype = 'r'))
+  -- 55 entro el 2026-10-24: la nota en cada movimiento, y adjust_part_stock con
+  -- p_note. UNA sola version de la funcion: si quedaran la de 5 y la de 6
+  -- argumentos, cada llamada sin nota seria ambigua y PostgREST la rechazaria.
+  union all select 55, 'add-stock-movement-notes.sql', 'stock_movements.note, y adjust_part_stock con nota (una sola version, 6 argumentos)',
+    (exists (select 1 from col where t='stock_movements' and c='note')
+     and (select count(*) = 1 from pg_proc where proname = 'adjust_part_stock')
+     and exists (select 1 from pg_proc where proname = 'adjust_part_stock' and pronargs = 6))
+  -- 56 entro el 2026-10-25: +$10 a todos los servicios y a la visita. Es dato,
+  -- no esquema; la unica senal de que se corrio es el precio del Tune-Up.
+  union all select 56, 'raise-prices-10.sql', '+$10 a todos los servicios y a cada zona de callout_zones',
+    ((select price from public.services where name = 'Tune-Up') >= 119)
+  -- 57 entro el 2026-10-23 con el triage de la reserva: las respuestas que el
+  -- cliente da en el paso 1. Si falta, las reservas siguen funcionando: el
+  -- servidor escribe `triage` en un UPDATE aparte, despues de crearlas, y solo
+  -- llegan sin triage. Cuesta las respuestas, no la reserva (seccion 13). Se
+  -- mira `triage` y tambien las dos de referencias porque la migracion es una
+  -- sola y una a medias no sirve.
+  union all select 57, 'add-triage-columns.sql', 'bookings.triage (jsonb) + triage_photo_ref + triage_video_ref',
+    (select count(*) = 3 from col where t='bookings' and c in ('triage','triage_photo_ref','triage_video_ref'))
+  -- 58 entro el 2026-10-25: el costo de los repuestos de cada trabajo pasa a
+  -- booking_costs (solo admin). OK = la tabla existe con RLS y ya no queda
+  -- ningun costo en bookings, que el cliente puede leer.
+  union all select 58, 'add-booking-costs-private.sql', 'booking_costs (solo admin) y bookings sin costos visibles al cliente',
+    (exists (select 1 from tbl where t = 'booking_costs')
+     and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.booking_costs')), false)
+     and not exists (select 1 from public.bookings where parts_cost_actual is not null))
+  -- 59 entro el 2026-10-25: la parte de una reserva pagada con gift card, para
+  -- que cuente como venta (Finanzas la suma; antes quedaba como descuento).
+  union all select 59, 'add-gift-applied.sql', 'bookings.gift_applied (una gift card usada es venta)',
+    (exists (select 1 from col where t='bookings' and c='gift_applied'))
+  -- 60 entro el 2026-11-01: el historial de cambios de fecha y hora. Si falta,
+  -- reprogramar funciona igual y el correo al cliente sale igual; solo no queda
+  -- registro de quien movio la reserva ni a que hora estaba antes.
+  union all select 60, 'add-booking-reschedules.sql', 'tabla booking_reschedules (fecha anterior, nueva, quien la cambio)',
+    (exists (select 1 from tbl where t = 'booking_reschedules')
+     and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.booking_reschedules')), false))
+  -- 61 entro el 2026-11-05: la bio del mecanico en espanol y chino. Si falta,
+  -- el admin guarda la bio igual y la web la muestra en ingles en los tres
+  -- idiomas; solo no hay traduccion.
+  union all select 61, 'add-mechanic-bio-translations.sql', 'escalation_contacts.bio_es + bio_zh (la bio del mecanico traducida)',
+    (select count(*) = 2 from col where t='escalation_contacts' and c in ('bio_es','bio_zh'))
+  -- 62 entro el 2026-11-20 con drbikesydney.com.au/reviews: las resenas que
+  -- escribe cualquiera, sin cuenta. Va primero add-site-reviews.sql y DESPUES
+  -- create-public-reviews-view.sql (la vista nueva lee site_reviews). OK =
+  -- la tabla existe con RLS y cero politicas (guarda el email de quien escribe)
+  -- y la vista ya tiene la columna `verified`. Si falta, la pagina /reviews
+  -- abre igual y muestra las resenas de reservas, pero no acepta ninguna nueva.
+  union all select 62, 'add-site-reviews.sql + create-public-reviews-view.sql', 'tabla site_reviews (sin politicas) y public_reviews con photos + verified',
+    (exists (select 1 from tbl where t = 'site_reviews')
+     and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.site_reviews')), false)
+     and not exists (select 1 from pol where t = 'site_reviews')
+     and (select count(*) = 2 from col where t='public_reviews' and c in ('photos','verified')))
 )
 select n as "#", script, que_agrega as "que agrega",
        case when ok then 'OK' else '>>> FALTA <<<' end as estado
 from chk order by n;
 ```
 
-**Como se lee el resultado:** 42 filas. Las que digan `OK` ya estan hechas y no
+**Como se lee el resultado:** 60 filas. Las que digan `OK` ya estan hechas y no
 hay que tocarlas. Las que digan `>>> FALTA <<<` se corren siguiendo el orden de
 la seccion 5, saltando las que dieron OK.
 
@@ -898,3 +1111,71 @@ cosas:
 
 **Ojo con la ruta:** el PIN NO esta en "Mechanic Profile" (esa pantalla es la
 ficha que ve el cliente: foto, bio, rating). Esta en Settings.
+
+---
+
+## 13. `add-triage-columns.sql` (23-oct-2026) - correrlo antes de mergear; olvidarlo no rompe reservas
+
+**Conviene correrla ANTES de mergear el PR que guarda el triage, y hace falta
+correrla para que el triage se guarde.** Pero si se olvida, nadie deja de poder
+reservar: las reservas siguen entrando, solo que sin triage. El codigo que ya
+esta en produccion no la necesita: correrla antes no cambia nada de lo que se ve.
+
+Agrega tres columnas a `bookings`, todas vacias para las reservas que ya
+existen:
+
+| Columna            | Tipo    | Que guarda                                                       |
+| ------------------ | ------- | ---------------------------------------------------------------- |
+| `triage`           | `jsonb` | Lo que el cliente contesto en el paso 1 (marca, modelo, sintoma) |
+| `triage_photo_ref` | `text`  | Referencia a su foto, en el bucket privado. No una URL           |
+| `triage_video_ref` | `text`  | Lo mismo para un video corto de un ruido                         |
+
+**Que pasa si el PR se mergea primero.** Nada que un cliente note.
+`handleCreateBooking` (`api/auth.js`) crea la reserva con los campos de siempre y
+despues, en un `UPDATE` aparte (paso 5c), intenta guardar el triage. Sin la
+columna, PostgREST rechaza ese `UPDATE` ("Could not find the 'triage' column"),
+el servidor lo anota en el log (`[create-booking] could not store triage`) y la
+reserva sigue: se cobra, se confirma, aparece en la agenda. Cuesta una sola
+cosa: **el triage de esa reserva**. Esas respuestas no se guardan en ningun otro
+lado, asi que las reservas que entren hasta que se corra el script quedan sin
+triage para siempre, y el mecanico sale sin saber que pieza llevar. Por eso
+conviene correrlo antes, o el mismo dia.
+
+**Por que esta escrito asi.** El triage va en un `UPDATE` aparte y no dentro de
+la fila que se inserta, igual que las coordenadas (`address_lat` / `address_lng`).
+Si viajara en la misma fila, una columna ausente haria fallar el `INSERT`
+entero - y el `UPDATE` con el que se convierte un hold en reserva, que es la
+misma fila - y nadie podria reservar: el mismo error que dejo a Reset PIN en 500
+para todos (seccion 12). Las migraciones de aca se corren a mano, asi que el
+codigo puede llegar antes que la columna; escribirlo aparte es lo que hace que
+eso salga barato. No lo "simplifiques" metiendolo en la fila:
+`tests/unit/triage-server.test.js` corre el handler contra una base sin la
+columna y falla si la reserva deja de hacerse.
+
+**Como saber si alguna reserva se quedo sin triage.** Buscar
+`could not store triage` en los logs de runtime de Vercel (`/api/auth`). Si sigue
+apareciendo despues de correr el script, es otro error: leer el mensaje que
+acompana.
+
+**Como se corre:** seccion 2, con el contenido de `scripts/add-triage-columns.sql`.
+Es idempotente (`ADD COLUMN IF NOT EXISTS`) y no toca datos: correrlo dos veces
+no hace nada la segunda.
+
+**Como saber que quedo bien:** el archivo termina con un `SELECT` que devuelve una
+fila, `ok = true`. Si dice `false`, falta alguna de las tres o tiene otro tipo.
+Despues, la fila 53 de la consulta de la seccion 3 tiene que decir `OK`.
+
+**Lo que esto NO hace.**
+
+- `triage_photo_ref` ya la escribe el servidor (24-oct-2026), pero **solo si el
+  bucket privado existe**: la foto va a `job-photos-private`, que Diego crea a
+  mano en Supabase > Storage (seccion 0.b2). Sin el bucket, la reserva se hace
+  igual, la columna queda vacia y en los logs aparece
+  `[create-booking] triage photo upload failed (HTTP 404)`.
+- `triage_video_ref` **no la escribe nada, y por ahora no la va a escribir**. Un
+  video no entra en el cuerpo de un POST, asi que necesitaria una URL de subida
+  firmada y un endpoint anonimo que la entregue - que es justo lo que se
+  descarto. La columna queda lista; la funcion no esta entregada. Que la columna
+  exista no significa que el video funcione.
+- La cola de revision (el estado de la revision, la fecha y la nota de Diego)
+  son otras tres columnas, de otro entregable, con su propio script.

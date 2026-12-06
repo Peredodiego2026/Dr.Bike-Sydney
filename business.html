@@ -18,8 +18,8 @@
   <meta property="og:description" content="Mobile bicycle fleet maintenance for Sydney businesses. Courier fleets, corporate wellness, rental fleets. On-site, no downtime.">
   <meta property="og:url" content="https://drbikesydney.com.au/business">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="https://drbikesydney.com.au/images/hero-van.png">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"LocalBusiness","name":"Dr. Bike Sydney","description":"Mobile bicycle fleet maintenance for Sydney businesses.","telephone":"+61433963250","email":"contact@drbikesydney.com.au","url":"https://drbikesydney.com.au","priceRange":"$$","openingHours":"Mo-Sa 08:00-18:00","areaServed":{"@type":"City","name":"Sydney"}}</script>
+  <meta property="og:image" content="https://drbikesydney.com.au/og-image.png">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"LocalBusiness","name":"Dr. Bike Sydney","description":"Mobile bicycle fleet maintenance for Sydney businesses.","telephone":"+61433963250","email":"contact@drbikesydney.com.au","url":"https://drbikesydney.com.au","priceRange":"$$","openingHours":"Mo-Sa 08:00-17:00","areaServed":{"@type":"City","name":"Sydney"},"hasMap":"https://maps.google.com/?cid=5946764877006490248","sameAs":["https://www.instagram.com/drbike_au/","https://maps.google.com/?cid=5946764877006490248"]}</script>
   <script src="/js/consent.js"></script>
   <script type="text/plain" data-consent="analytics" async src="https://www.googletagmanager.com/gtag/js?id=G-GXYD68JXZW"></script>
   <script type="text/plain" data-consent="analytics">window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-GXYD68JXZW');</script>
@@ -61,6 +61,14 @@
     .pricing-table tr:last-child td{border-bottom:none}
     .pricing-table tr:nth-child(even) td{background:#F7F8FA}
     .price-tag{font-weight:700;color:#0A58CA}
+    /* Four columns at 16px a side is 128px of padding alone: on a 360px phone
+       the Spanish table ran 35px past the screen until 3-nov-2026. The wrapper
+       is the fallback - if a column still can't fit, only the table scrolls. */
+    .table-wrap{overflow-x:auto}
+    @media (max-width:480px){
+      .pricing-table{font-size:13px}
+      .pricing-table th,.pricing-table td{padding:10px 8px}
+    }
     .contact-section{background:linear-gradient(135deg,#0D1F3C,#2563EB);color:#fff;padding:72px 24px;text-align:center}
     .contact-section h2{font-size:28px;font-weight:900;margin-bottom:12px}
     .contact-section p{font-size:15px;opacity:.85;margin-bottom:32px;max-width:480px;margin-left:auto;margin-right:auto}
@@ -94,17 +102,15 @@
 </div>
 
 <div class="stats">
-  <div class="stat"><div class="stat-num">2h</div><div class="stat-label">Average on-site time</div></div>
-  <div class="stat"><div class="stat-num">$0</div><div class="stat-label">Transport cost</div></div>
-  <div class="stat"><div class="stat-num">5+</div><div class="stat-label">Years experience</div></div>
-  <div class="stat"><div class="stat-num">100%</div><div class="stat-label">Satisfaction guarantee</div></div>
+  <div class="stat"><div class="stat-num">10</div><div class="stat-label">Years experience</div></div>
+  <div class="stat"><div class="stat-num">14 days</div><div class="stat-label">Workmanship guarantee</div></div>
 </div>
 
 <div class="section">
   <h2>Why Choose Dr. Bike for Your Fleet?</h2>
   <p class="sub">Managing a bike fleet is time-consuming and costly. We eliminate the logistics — one call and we come to you.</p>
   <div class="benefits">
-    <div class="benefit"><div class="icon">🚐</div><h3>On-Site Service</h3><p>Our fully-equipped van arrives at your premises. No need to transport bikes anywhere.</p></div>
+    <div class="benefit"><div class="icon">🛻</div><h3>On-Site Service</h3><p>Our mechanic arrives at your premises with a fully equipped mobile workshop. No need to transport bikes anywhere.</p></div>
     <div class="benefit"><div class="icon">⚡</div><h3>Zero Downtime</h3><p>We service multiple bikes simultaneously. Fleet of 10 bikes done in under 3 hours.</p></div>
     <div class="benefit"><div class="icon">📋</div><h3>Digital Service Report</h3><p>Every bike gets a digital health report emailed to your manager after each visit.</p></div>
     <div class="benefit"><div class="icon">🔧</div><h3>All Repairs Included</h3><p>Tune-ups, brake bleeds, tyre changes, gear adjustments — all done on the spot.</p></div>
@@ -130,22 +136,22 @@
 
 <div class="section">
   <h2>Fleet Pricing</h2>
-  <p class="sub">Volume pricing — the more bikes, the lower the per-bike cost. All prices include GST.</p>
-  <table class="pricing-table">
+  <p class="sub">Volume pricing for non-electric bikes — the more bikes, the lower the per-bike cost. E-bikes are priced separately: contact us for a quote. All prices include GST.</p>
+  <div class="table-wrap"><table class="pricing-table">
     <thead><tr><th>Fleet Size</th><th>Service Type</th><th>Per Bike</th><th>Est. Total</th></tr></thead>
     <tbody>
-      <tr><td>1–4 bikes</td><td>Basic Tune-Up</td><td class="price-tag">$109</td><td>$109–$436</td></tr>
-      <tr><td>5–9 bikes</td><td>Basic Tune-Up</td><td class="price-tag">$95</td><td>$475–$855</td></tr>
-      <tr><td>10–19 bikes</td><td>Basic Tune-Up</td><td class="price-tag">$85</td><td>$850–$1,615</td></tr>
-      <tr><td>20+ bikes</td><td>Custom quote</td><td class="price-tag">POA</td><td>Contact us</td></tr>
+      <tr><td>1–3 bikes</td><td>Basic Tune-Up</td><td class="price-tag">$119</td><td>$119–$357</td></tr>
+      <tr><td>4–8 bikes</td><td>Basic Tune-Up</td><td class="price-tag">$105</td><td>$420–$840</td></tr>
+      <tr><td>9–15 bikes</td><td>Basic Tune-Up</td><td class="price-tag">$95</td><td>$855–$1,425</td></tr>
+      <tr><td>16+ bikes</td><td>Custom quote</td><td class="price-tag">POA</td><td>Contact us</td></tr>
       <tr><td colspan="4" style="background:#EEF3FC;color:#2563EB;font-size:13px;padding:10px 16px">📌 Standard, Major and Ultimate services available at equivalent volume discounts. Emergency callout available.</td></tr>
     </tbody>
-  </table>
+  </table></div>
 </div>
 
 <div class="contact-section" id="contact">
   <h2>Get a Fleet Quote</h2>
-  <p>Tell us about your fleet and we'll get back to you within 2 business hours.</p>
+  <p>Tell us about your fleet and we'll get back to you within one business day.</p>
   <div class="contact-form">
     <div class="field"><label for="biz-name">Business Name *</label><input type="text" id="biz-name" placeholder="e.g. Acme Deliveries Pty Ltd"></div>
     <div class="field"><label for="biz-contact">Contact Name *</label><input type="text" id="biz-contact" placeholder="Your name"></div>
@@ -154,10 +160,10 @@
     <div class="field"><label for="biz-fleet">Number of Bikes *</label>
       <select id="biz-fleet">
         <option value="">Select fleet size</option>
-        <option value="1-4">1–4 bikes</option>
-        <option value="5-9">5–9 bikes</option>
-        <option value="10-19">10–19 bikes</option>
-        <option value="20+">20+ bikes</option>
+        <option value="1-3">1–3 bikes</option>
+        <option value="4-8">4–8 bikes</option>
+        <option value="9-15">9–15 bikes</option>
+        <option value="16+">16+ bikes</option>
       </select>
     </div>
     <div class="field"><label for="biz-freq">Service Frequency</label>
@@ -170,8 +176,14 @@
       </select>
     </div>
     <div class="field"><label>Tell us more (optional)</label><textarea id="biz-notes" placeholder="Type of bikes, location, any specific issues..."></textarea></div>
+    <!-- Cloudflare Turnstile: the server rejects an enquiry without its token -->
+    <div id="biz-turnstile" class="cf-turnstile" data-sitekey="0x4AAAAAAD46XeEV_Dvk2GA9"></div>
+    <!-- The 300px widget is wider than this card on a phone. The script tag
+         comes after this line so the size is set before the widget renders. -->
+    <script>if (innerWidth < 420) document.getElementById('biz-turnstile').dataset.size = 'compact';</script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     <button class="submit-btn" onclick="submitB2B()">Send Enquiry →</button>
-    <div class="success-msg" id="success-msg">✅ Enquiry sent! We'll be in touch within 2 business hours.</div>
+    <div class="success-msg" id="success-msg">✅ Enquiry sent! We'll be in touch within one business day.</div>
   </div>
 </div>
 
@@ -179,7 +191,7 @@
   <p style="margin-bottom:12px">
     <a href="/">Home</a>
     <a href="/business">For Business</a>
-    <a href="/bike-check">Bike Safety Check</a>
+    <a href="/#book-service">Book a Service</a>
     <a href="/cycling-map">Cycling Map</a>
   </p>
   <p>© 2026 Dr. Bike Sydney · ABN 87 654 025 287 · <a href="mailto:contact@drbikesydney.com.au">contact@drbikesydney.com.au</a> · <a href="tel:+61433963250">0433 963 250</a></p>
@@ -192,25 +204,38 @@ async function submitB2B() {
   const email = document.getElementById('biz-email').value.trim();
   const fleet = document.getElementById('biz-fleet').value;
   if (!name || !contact || !email || !fleet) { alert('Please fill in all required fields.'); return; }
+  // The widget solves in the background on page load; the token lands in a
+  // hidden input inside its container.
+  const tokenInput = document.querySelector('#biz-turnstile input[name="cf-turnstile-response"]');
+  const token = tokenInput ? tokenInput.value : '';
+  if (!token) { alert('Please wait a moment for the security check to finish, then try again.'); return; }
   const btn = document.querySelector('.submit-btn');
   btn.textContent = 'Sending...'; btn.disabled = true;
   try {
-    await fetch('/api/send-b2b-inquiry', {
+    const resp = await fetch('/api/send-b2b-inquiry', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
+        'cf-turnstile-response': token,
         businessName: name, contactName: contact, email,
         phone: document.getElementById('biz-phone').value,
         fleetSize: fleet,
         frequency: document.getElementById('biz-freq').value,
-        notes: document.getElementById('biz-notes').value
+        notes: document.getElementById('biz-notes').value,
+        lang: document.documentElement.lang
       })
     });
+    // fetch only throws on a network error. Until 2026-11-02 a 403 fell
+    // through to the success message and the enquiry went nowhere.
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
     document.getElementById('success-msg').style.display = 'block';
     btn.style.display = 'none';
     if(window.gtag) gtag('event','generate_lead',{page:'business_form', fleet_size: fleet});
   } catch(e) {
+    console.error('[fleet] enquiry failed:', e.message);
     btn.textContent = 'Send Enquiry →'; btn.disabled = false;
+    // Turnstile tokens are single-use - refresh so a retry gets a new one
+    try { if (window.turnstile) turnstile.reset('#biz-turnstile'); } catch(e2) { console.warn('[turnstile] reset failed:', e2.message); }
     alert('Something went wrong. Please email us at contact@drbikesydney.com.au');
   }
 }

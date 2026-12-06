@@ -154,6 +154,11 @@ export default {
   'No times available': 'No hay horarios disponibles',
   Back: 'Volver',
   '- unavailable': '- no disponible',
+  // Long jobs end by 5pm: their last start is 3pm (Diego, 25-oct-2026).
+  '- latest start LASTSTART': '- último horario LASTSTART',
+  'Estimated finish': 'Fin estimado',
+  'The latest start for this service is LASTSTART, due to the complexity of the job.':
+    'El último horario para este servicio es LASTSTART, por la complejidad del trabajo.',
   'No times available that day - try another date.':
     'No hay horarios disponibles ese día - prueba otra fecha.',
   'Could not load times': 'No se pudieron cargar los horarios',
@@ -375,12 +380,12 @@ export default {
   'Your Address': 'Tu Dirección',
   'Where should we come?': '¿A dónde vamos?',
   'Your mechanic will come to this address': 'Tu mecánico va a llegar a esta dirección',
-  "Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, Hornsby, the CBD, Inner West and Eastern Suburbs. Further out, like Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.":
-    'Las visitas del día cubren todo lo que esté a unos 45 minutos de nuestra base en Northern Beaches: Northern Beaches, North Shore, Hornsby, el CBD, Inner West y Eastern Suburbs. Más lejos, como Western Sydney, Sutherland Shire o las Blue Mountains, igual vamos, pero con coordinación previa en vez de el mismo día. Poné tu dirección al reservar y te decimos en cuál estás.',
+  "Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.":
+    'Las visitas del día cubren todo lo que esté a unos 45 minutos de nuestra base en Northern Beaches: Northern Beaches, North Shore, el CBD, Inner West y Eastern Suburbs. Más lejos, como Hornsby, Western Sydney, Sutherland Shire o las Blue Mountains, igual vamos, pero con coordinación previa en vez de el mismo día. Poné tu dirección al reservar y te decimos en cuál estás.',
   'Why is the visit & diagnosis fee different for my suburb?':
     '¿Por qué la visita y diagnóstico cambia según mi suburbio?',
-  "Because it pays for the trip, and what a trip really costs is time, not kilometres. From our Northern Beaches base the CBD is about 40 minutes across the Spit Bridge, while Hornsby is further away on the map but only 30 minutes up the motorway — so the CBD costs a little more. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.":
-    'Porque paga el viaje, y lo que un viaje cuesta de verdad es tiempo, no kilómetros. Desde nuestra base en Northern Beaches, el CBD está a unos 40 minutos cruzando el Spit Bridge, mientras que Hornsby queda más lejos en el mapa pero a solo 30 minutos por autopista, así que el CBD cuesta un poco más. Calculamos la tarifa con el tiempo real de manejo hasta tu dirección, por eso es exacta y no una tarifa plana.',
+  "Because it pays for the trip, and what a trip really costs is time, not kilometres. From our Northern Beaches base the CBD and Avalon Beach are about the same distance away, but Avalon is one road up the peninsula while the CBD means the Spit Bridge and city traffic — so the CBD costs more. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.":
+    'Porque paga el viaje, y lo que un viaje cuesta de verdad es tiempo, no kilómetros. Desde nuestra base en Northern Beaches, el CBD y Avalon Beach están más o menos a la misma distancia, pero a Avalon se llega por una sola ruta por la península y al CBD hay que cruzar el Spit Bridge y el tráfico de la ciudad, así que el CBD cuesta más. Calculamos la tarifa con el tiempo real de manejo hasta tu dirección, por eso es exacta y no una tarifa plana.',
   'We quote that area case by case': 'Esa zona la cotizamos caso por caso',
   'Continue - book at no cost': 'Continuar - reservar sin costo',
   "It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally.":
@@ -442,11 +447,11 @@ export default {
   'Sent from your website - this address is outside the same-day zone.':
     'Enviado desde su sitio web: esta direccion esta fuera de la zona del mismo dia.',
   'Continue anyway': 'Continuar igual',
-  "The visit & diagnosis fee (from $25, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.":
-    'La visita y diagnóstico (desde $25, según tu suburbio) cubre el viaje del mecánico. Cubrimos la mayoría de las áreas de Sydney.',
+  "The visit & diagnosis fee (from $35, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.":
+    'La visita y diagnóstico (desde $35, según tu suburbio) cubre el viaje del mecánico. Cubrimos la mayoría de las áreas de Sydney.',
   'Continue to Summary': 'Continuar al Resumen',
   // Service Summary / Quote
-  'Sunday & public holiday rate': 'Tarifa de domingo y feriado',
+  'Public holiday rate': 'Tarifa de feriado',
   'Your Quote': 'Tu Cotización',
   Location: 'Ubicación',
   "What we'll check": 'Qué vamos a revisar',
@@ -456,7 +461,6 @@ export default {
   "We'll confirm the visit & diagnosis fee for your address when we reply.":
     'Te confirmamos el costo de la visita y diagnóstico para tu dirección cuando te respondamos.',
   'Promo discount': 'Descuento promocional',
-  'Qualified & background-checked': 'Calificado y con antecedentes verificados',
   ETA: 'Llegada',
   'by road': 'por ruta',
   'straight line': 'en línea recta',
@@ -538,13 +542,14 @@ export default {
   'Standard Service': 'Servicio Estándar',
   'Standard+ Service': 'Servicio Estándar+',
   Repairs: 'Reparaciones',
-  // The static fallbacks the HTML ships with. live-prices.js overwrites both
+  // The static fallbacks the HTML ships with. live-prices.js overwrites the
   // numbers from the services table on load and translates the word on its
-  // own through the bare 'From' key below, so these two only ever render if
+  // own through the bare 'From' key below, so these only ever render if
   // the table cannot be reached. 'From $60' was retired with audit 12.6: it
   // was a floor that matched no service and that Admin could not change.
-  'From $17': 'Desde $17',
-  'From $80': 'Desde $80',
+  'From $12': 'Desde $12',
+  'From $55': 'Desde $55',
+  'From $90': 'Desde $90',
   From: 'Desde',
   'E-Bike Service': 'Servicio de E-Bike',
   'Bike Assembly': 'Ensamblaje de Bici',
@@ -573,15 +578,29 @@ export default {
   'Passion for Bikes, Commitment to Service': 'Pasión por las Bicis, Compromiso con el Servicio',
   'Dr. Bike Sydney was founded with a simple mission: to provide professional, convenient, and reliable bike servicing to cyclists across Sydney.':
     'Dr. Bike Sydney nació con una misión simple: brindar servicio de bicicletas profesional, conveniente y confiable a ciclistas en toda Sydney.',
-  'Certified & experienced mechanic': 'Mecánico certificado y con experiencia',
+  '10 years of experience as a mechanic': '10 años de experiencia como mecánico',
+  'Lead mechanic who set up the Bosch e-bike rental fleet at Trails HQ, Hamilton Island':
+    'Mecánico principal que armó la flota de alquiler de e-bikes Bosch de Trails HQ, en Hamilton Island',
   'Fully equipped mobile workshop': 'Taller móvil completamente equipado',
   'Premium tools and quality parts': 'Herramientas premium y repuestos de calidad',
-  'Satisfaction guaranteed': 'Satisfacción garantizada',
+  '14-day workmanship guarantee': 'Garantía de 14 días en la mano de obra',
+  "If something we fixed isn't right within 14 days of your service, we come back and fix it free. Damage from repeated off-road riding after the service isn't covered.":
+    'Si algo que reparamos no quedó bien dentro de los 14 días posteriores a tu servicio, volvemos y lo arreglamos sin cargo. No cubre daños por uso repetido en terreno off-road después del servicio.',
+  'Read the terms': 'Leer los términos',
   'Founder & Head Mechanic': 'Fundador y Mecánico Principal',
   'Happy Customers': 'Clientes Felices',
   'Bikes Serviced': 'Bicis Reparadas',
   'Avg Rating': 'Calificación Promedio',
   Satisfaction: 'Satisfacción',
+  // Recent work carousel (landing.html #recent-work)
+  'OUR WORK': 'NUESTRO TRABAJO',
+  'Recent Work': 'Trabajos Recientes',
+  'Real bikes our mechanics have fixed around Sydney, photographed on the job.':
+    'Bicis reales que nuestros mecánicos arreglaron en Sydney, fotografiadas en el trabajo.',
+  'Previous photo': 'Foto anterior',
+  'Next photo': 'Foto siguiente',
+  'Photos of our work': 'Fotos de nuestro trabajo',
+  'A bike repaired by Dr. Bike Sydney': 'Una bici reparada por Dr. Bike Sydney',
   TESTIMONIALS: 'TESTIMONIOS',
   'What Our Customers Say': 'Lo que Dicen Nuestros Clientes',
   "Don't just take our word for it. Here's what Sydney cyclists have to say.":
@@ -629,26 +648,17 @@ export default {
   FAQ: 'PREGUNTAS FRECUENTES',
   'Frequently Asked Questions': 'Preguntas Frecuentes',
   'What areas do you service?': '¿Qué zonas cubren?',
-  'We service all suburbs within the Sydney metro area, including the CBD, Inner West, Eastern Suburbs, North Shore, and Western Sydney. Check availability when booking.':
-    'Cubrimos todos los suburbios del área metropolitana de Sydney, incluyendo el CBD, Inner West, Eastern Suburbs, North Shore y Western Sydney. Verificá disponibilidad al reservar.',
   'What if I need to reschedule?': '¿Qué pasa si necesito reprogramar?',
-  'You can reschedule anytime via your booking confirmation link or by calling us. No cancellation fee if you reschedule more than 2 hours in advance.':
-    'Podés reprogramar en cualquier momento con el link de confirmación de tu reserva o llamándonos. Sin cargo por cancelación si reprogramás con más de 2 horas de anticipación.',
   'Do you bring spare parts?': '¿Llevan repuestos?',
-  "Yes, our fully-equipped van carries common parts like brake pads, cables, chains, and tubes. For less common parts, we'll source them and return to complete the service.":
-    'Sí, nuestra van completamente equipada lleva repuestos comunes como pastillas de freno, cables, cadenas y cámaras. Para repuestos menos comunes, los conseguimos y volvemos para completar el servicio.',
   'How long does a service take?': '¿Cuánto dura un servicio?',
-  "A Tune-Up typically takes 45-60 minutes. A Standard Service takes 60-90 minutes. A Standard+ Service can take 2-3 hours. We'll give you an estimated time when you book.":
-    'Un Ajuste generalmente toma 45-60 minutos. Un Servicio Estándar toma 60-90 minutos. Un Servicio Estándar+ puede tomar 2-3 horas. Te damos un tiempo estimado al reservar.',
   'What payment methods do you accept?': '¿Qué métodos de pago aceptan?',
-  'We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $25, depending on your suburb) is charged at booking; the remainder is charged on completion.':
-    'Aceptamos todas las tarjetas de crédito y débito principales, Apple Pay y Google Pay. Se cobra un depósito por la visita (desde $25, según tu suburbio) al reservar; el resto se cobra al completar el servicio.',
+  'We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $35, depending on your suburb) is charged at booking; the remainder is charged on completion.':
+    'Aceptamos todas las tarjetas de crédito y débito principales, Apple Pay y Google Pay. Se cobra un depósito por la visita (desde $35, según tu suburbio) al reservar; el resto se cobra al completar el servicio.',
   "Still have questions? We're here to help!": '¿Tenés más preguntas? ¡Estamos para ayudarte!',
   'Contact Us': 'Contactanos',
-  'Ready to Experience': 'Listo para Experimentar',
-  'Premium Bike Service?': 'un Servicio Premium?',
-  'Book your service today and join hundreds of satisfied cyclists across Sydney.':
-    'Reservá tu servicio hoy y sumate a cientos de ciclistas satisfechos en toda Sydney.',
+  'Bike Not Riding Right?': '¿Tu bici no anda bien?',
+  'Book online in a couple of minutes and we come to your door.':
+    'Reservá online en un par de minutos y vamos hasta tu puerta.',
   'Book Now': 'Reservar Ahora',
   'Start Your Membership': 'Comenzá tu Membresía',
   'Phone Number (04XX XXX XXX)': 'Número de Teléfono (04XX XXX XXX)',
@@ -669,8 +679,8 @@ export default {
   'About Us': 'Sobre Nosotros',
   'My Account': 'Mi Cuenta',
   'Sydney, NSW': 'Sydney, NSW',
-  'Mon – Sun: 8:30AM – 4:00PM': 'Lun - Dom: 8:30AM - 4:00PM',
-  'Mon - Sun: 8:30AM - 4:00PM': 'Lun - Dom: 8:30AM - 4:00PM',
+  'Mon – Sat: 8:00AM – 5:00PM': 'Lun - Sáb: 8:00 - 17:00',
+  'Mon - Sat: 8:00AM - 5:00PM': 'Lun - Sáb: 8:00 - 17:00',
   'Healthy bikes, happy riders': 'Bicis sanas, ciclistas felices',
 
   // ── landing.html (desktop) — Navbar ──────────────────────────────────
@@ -682,9 +692,8 @@ export default {
   'Bookings · Bikes · Membership': 'Reservas · Bicis · Membresía',
   // Trust badges bar
   '100% Satisfaction Guarantee': '100% Satisfacción Garantizada',
-  'Verified Mechanic': 'Mecánico Verificado',
-  'Background Checked': 'Antecedentes Verificados',
-  'Fully Insured': 'Totalmente Asegurado',
+  '10 years of experience': '10 años de experiencia',
+  'Fully equipped mobile workshop': 'Taller móvil totalmente equipado',
   'ASAP Response': 'Respuesta Inmediata',
   'Transparent Pricing': 'Precios Transparentes',
   'Sydney Wide': 'Toda Sydney',
@@ -701,16 +710,42 @@ export default {
   // translateScreen() automatically - see final report for this limitation.
   'Book a service': 'Reservar Servicio',
   'Get Your Free Quote': 'Obtené tu Cotización Gratis',
-  'Qualified Mechanic': 'Mecánico Calificado',
-  'Fully Equipped Van': 'Van Totalmente Equipada',
-  '5 Star Rated': 'Calificación 5 Estrellas',
+  '10 Years of Experience': '10 Años de Experiencia',
+  'Fully Equipped Workshop': 'Taller Totalmente Equipado',
+  '14-Day Guarantee': 'Garantía de 14 Días',
   // Mechanics 3D carousel
   'OUR TEAM': 'NUESTRO EQUIPO',
   'Meet Your Mechanics': 'Conocé a Nuestros Mecánicos',
-  'Qualified, background-checked mechanics rated by real Sydney riders.':
-    'Mecánicos calificados, con antecedentes verificados, calificados por ciclistas reales de Sydney.',
+  // Landing, phase 2 of the conversion study (2026-11-03): About + Mechanics
+  // as one block, and the coverage section
+  'Who Comes to Your Home': 'Quién Va a Tu Casa',
+  COVERAGE: 'COBERTURA',
+  'Areas We Cover': 'Zonas que Cubrimos',
+  'Every visit starts from our Northern Beaches base. The visit & diagnosis fee comes from the real driving time to your address, not from the suburb name.':
+    'Cada visita sale de nuestra base en Northern Beaches. La visita y diagnóstico se calcula con el tiempo real de manejo hasta tu dirección, no con el nombre del suburbio.',
+  'Northern Beaches': 'Northern Beaches',
+  'Up to 20 minutes': 'Hasta 20 minutos',
+  'Manly, Balgowlah, Dee Why, Narrabeen and Frenchs Forest':
+    'Manly, Balgowlah, Dee Why, Narrabeen y Frenchs Forest',
+  '20 to 35 minutes': 'De 20 a 35 minutos',
+  'Mona Vale, Terrey Hills, Neutral Bay, North Sydney, Chatswood and the CBD':
+    'Mona Vale, Terrey Hills, Neutral Bay, North Sydney, Chatswood y el CBD',
+  'The far peninsula': 'La punta de la península',
+  'Newport, Bayview, Church Point, Avalon and Palm Beach':
+    'Newport, Bayview, Church Point, Avalon y Palm Beach',
+  '35 to 45 minutes': 'De 35 a 45 minutos',
+  'Surry Hills, Glebe, Newtown, Balmain and Bondi Junction':
+    'Surry Hills, Glebe, Newtown, Balmain y Bondi Junction',
+  'Further out': 'Más lejos',
+  'Hornsby, Western Sydney, the Sutherland Shire and the Blue Mountains. Nothing is charged online: send your address and we quote the trip.':
+    'Hornsby, Western Sydney, Sutherland Shire y las Blue Mountains. No se cobra nada online: mandanos tu dirección y te cotizamos el viaje.',
+  Quote: 'Cotización',
+  '10 years of fixing bikes, rated by real Sydney riders.':
+    '10 años arreglando bicis, calificados por ciclistas reales de Sydney.',
   'Previous mechanic': 'Mecánico anterior',
   'Next mechanic': 'Siguiente mecánico',
+  'Previous review': 'Reseña anterior',
+  'Next review': 'Siguiente reseña',
   'Our mechanic profiles are coming soon.':
     'Los perfiles de nuestros mecánicos estarán disponibles pronto.',
   // Memberships section (landing-specific)
@@ -749,8 +784,8 @@ export default {
   // Services intro + "All Services" modal
   'Book a Service →': 'Reservar un Servicio →',
   'All Services': 'Todos los Servicios',
-  'All prices include a visit & diagnosis fee (from $25, depending on your suburb). We come to you.':
-    'Todos los precios incluyen la visita y diagnóstico (desde $25, según tu suburbio). Vamos hasta vos.',
+  'The visit & diagnosis fee is added to the prices below (from $35, depending on your suburb). We come to you.':
+    'A los precios de abajo se suma la visita y diagnóstico (desde $35, según tu suburbio). Vamos hasta vos.',
   Essentials: 'Esenciales',
   'Tyres & Wheels': 'Neumáticos y Ruedas',
   'Cables & Accessories': 'Cables y Accesorios',
@@ -760,6 +795,9 @@ export default {
   'Ultimate Overhaul': 'Revisión Definitiva',
   'Strip & rebuild, all consumables replaced':
     'Desarme y reconstrucción, todos los consumibles reemplazados',
+  // Tambien es el nombre de la fila del catalogo (regla 1 del bloque del final).
+  'Bike Wash': 'Lavado de Bici',
+  'Full bike wash and dry': 'Lavado completo y secado',
   'Flat Tyre Repair': 'Reparación de Pinchazo',
   'Tube replace or patch, remount & inflate': 'Reemplazo o parche de cámara, remontaje e inflado',
   'Tyre Replacement': 'Reemplazo de Neumático',
@@ -795,10 +833,10 @@ export default {
   'Clean, adjust, regrease': 'Limpieza, ajuste, re-engrase',
   'Custom Quote': 'Cotización Personalizada',
   'E-bikes, carbon, vintage, insurance claims': 'E-bikes, carbono, vintage, reclamos de seguro',
-  'All prices include a visit & diagnosis fee (from $25, depending on your suburb). Parts charged separately unless stated.':
-    'Todos los precios incluyen la visita y diagnóstico (desde $25, según tu suburbio). Los repuestos se cobran aparte salvo que se indique lo contrario.',
-  'Sunday & NSW public holiday bookings +20%. Saturday is normal price.':
-    'Reservas de domingo y feriados de NSW +20%. El sábado tiene precio normal.',
+  'Plus a visit & diagnosis fee (from $35, depending on your suburb). Parts charged separately unless stated.':
+    'Más la visita y diagnóstico (desde $35, según tu suburbio). Los repuestos se cobran aparte salvo que se indique lo contrario.',
+  'NSW public holiday bookings +20%. Saturday is normal price.':
+    'Reservas en feriados de NSW +20%. El sábado tiene precio normal.',
 
   // ── Testimonials (landing.html specific reviews) ─────────────────────
   "Real reviews from Sydney cyclists who've used Dr. Bike Sydney.":
@@ -826,9 +864,8 @@ export default {
   'Service Type': 'Tipo de Servicio',
   'Preferred date': 'Fecha preferida',
   'Preferred Time': 'Horario Preferido',
-  'Morning (8:30am - 12pm)': 'Mañana (8:30am - 12pm)',
-  'Afternoon (12pm - 4pm)': 'Tarde (12pm - 4pm)',
-  'Evening (4pm - 7pm)': 'Noche (4pm - 7pm)',
+  'Morning (8am - 12pm)': 'Mañana (8:00 - 12:00)',
+  'Afternoon (12pm - 5pm)': 'Tarde (12:00 - 17:00)',
   'Enter your address': 'Ingresá tu dirección',
   'Continue Booking': 'Continuar Reserva',
   '✓ Confirmation in minutes': '✓ Confirmación en minutos',
@@ -1040,23 +1077,15 @@ export default {
     '1 servicio de mantenimiento gratis por mes (Ajuste)',
   '10% discount on parts': '10% de descuento en repuestos',
   'Digital bike history log': 'Historial digital de la bici',
-  'Emergency services, discount on extra services, unlimited visits. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    'Servicios de emergencia, descuento en servicios extra, visitas ilimitadas. Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - se cobran aparte a precio de costo.',
   'A regular Tune-Up costs $109. With Basic you save $52/month.':
     'Un Ajuste normal cuesta $109. Con Basic ahorrás $52/mes.',
   '2 free services per month (any type), visit & diagnosis fee included':
     '2 servicios gratis por mes (cualquier tipo), visita y diagnóstico incluida',
   '15% discount on parts': '15% de descuento en repuestos',
   '1 emergency callout per month': '1 visita de emergencia por mes',
-  'Unlimited visits, discount on services beyond monthly limit. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    'Visitas ilimitadas, descuento en servicios más allá del límite mensual. Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - se cobran aparte a precio de costo.',
-  'Unlimited visits. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    'Visitas ilimitadas. Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - se cobran aparte a precio de costo.',
   '2 services/month = $218 value. With Standard you save $121/month.':
     '2 servicios/mes = valor de $218. Con Standard ahorrás $121/mes.',
   '20% discount on parts': '20% de descuento en repuestos',
-  'High-end parts (charged at cost). Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    'Repuestos de alta gama (se cobran a precio de costo). Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - se cobran aparte a precio de costo.',
   'Unlimited services + emergency = $400+ value. With VIP you save $250+/month.':
     'Servicios ilimitados + emergencias = valor de $400+. Con VIP ahorrás $250+/mes.',
   'Get Started - $97/month': 'Comenzar - $97/mes',
@@ -1065,46 +1094,44 @@ export default {
   'Get Started -': 'Comenzar -',
 
   // ── Membership redesign 2026-07-22 (3 free-quota categories) ─────────
-  '1 free minor repair (under $60) + 1 free bike wash per month':
-    '1 reparación menor gratis (menos de $60) + 1 lavado gratis por mes',
+  '1 free minor repair (under $70) + 1 free bike wash per month':
+    '1 reparación menor gratis (menos de $70) + 1 lavado gratis por mes',
   '5% off extra services': '5% de descuento en servicios extra',
   '10% off extra services': '10% de descuento en servicios extra',
-  'Visit & diagnosis applies (from $25, depending on your suburb)':
-    'Se cobra la visita y diagnóstico (desde $25, según tu suburbio)',
+  'Visit & diagnosis applies (from $35, depending on your suburb)':
+    'Se cobra la visita y diagnóstico (desde $35, según tu suburbio)',
   'Priority scheduling (72hs)': 'Turnos prioritarios (72hs)',
-  '2 free minor repairs (under $60) + 1 free bike wash + 1 free Tune-Up per month':
-    '2 reparaciones menores gratis (menos de $60) + 1 lavado gratis + 1 Ajuste gratis por mes',
+  '1 free minor repair (under $70) + 1 free bike wash + 1 free Tune-Up per month':
+    '1 reparación menor gratis (menos de $70) + 1 lavado gratis + 1 Ajuste gratis por mes',
   'Visit & diagnosis included': 'Visita y diagnóstico incluida',
   '1 emergency callout per month (visit & diagnosis fee applies)':
     '1 visita de emergencia por mes (se cobra la visita y diagnóstico)',
-  '3 free minor repairs (under $60) + 2 free bike washes + 1 free Tune-Up per month':
-    '3 reparaciones menores gratis (menos de $60) + 2 lavados gratis + 1 Ajuste gratis por mes',
+  '2 free minor repairs (under $70) + 2 free bike washes + 1 free Tune-Up per month':
+    '2 reparaciones menores gratis (menos de $70) + 2 lavados gratis + 1 Ajuste gratis por mes',
   '15% off extra services, plus 5% more': '15% de descuento en servicios extra, más 5% adicional',
   '1 emergency callout per month (visit & diagnosis fee waived in your zone)':
     '1 visita de emergencia por mes (visita y diagnóstico gratis dentro de tu zona)',
-  '1 free minor repair per month (any repair under $60)':
-    '1 reparación menor gratis por mes (cualquier arreglo de menos de $60)',
+  '1 free minor repair per month (any repair under $70)':
+    '1 reparación menor gratis por mes (cualquier arreglo de menos de $70)',
   '1 free bike wash per month': '1 lavado de bici gratis por mes',
-  'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $25, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    'El historial digital de servicios es un beneficio Standard/VIP. La visita y diagnóstico no está incluida - se cobra igual la visita y diagnóstico (desde $25, según tu suburbio) en tus visitas cubiertas. Las mantenciones completas (Ajuste en adelante) no forman parte de la cuota de reparaciones menores gratis. Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - se cobran aparte a precio de costo.',
-  'A wash plus an average minor repair is worth around $75. With Basic ($67/month) you come out ahead before the 5% discount on anything else.':
-    'Un lavado más una reparación menor promedio vale unos $75. Con Basic ($67/mes) ya salís ganando, antes del 5% de descuento en todo lo demás.',
-  '2 free minor repairs per month (any repair under $60)':
-    '2 reparaciones menores gratis por mes (cualquier arreglo de menos de $60)',
+  'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $35, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.':
+    'El historial digital de servicios es un beneficio Standard/VIP. La visita y diagnóstico no está incluida - se cobra igual la visita y diagnóstico (desde $35, según tu suburbio) en tus visitas cubiertas. Las mantenciones completas (Ajuste en adelante) no forman parte de la cuota de reparaciones menores gratis. Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - te los cotizamos antes de colocarlos y se cobran aparte.',
+  'A wash plus an average minor repair is worth around $80. With Basic ($67/month) you come out ahead before the 5% discount on anything else.':
+    'Un lavado más una reparación menor promedio vale unos $80. Con Basic ($67/mes) ya salís ganando, antes del 5% de descuento en todo lo demás.',
+  '2 free minor repairs per month (any repair under $70)':
+    '2 reparaciones menores gratis por mes (cualquier arreglo de menos de $70)',
   '1 free Tune-Up per month': '1 Ajuste gratis por mes',
   'Visit & diagnosis included on covered visits':
     'Visita y diagnóstico incluida en las visitas cubiertas',
-  '1 emergency callout per month (visit & diagnosis fee applies, from $25 depending on your suburb)':
-    '1 visita de emergencia por mes (se cobra la visita y diagnóstico, desde $25 según tu suburbio)',
-  'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.':
-    'Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - se cobran aparte a precio de costo.',
-  'A Tune-Up ($109) + a wash ($35) + 2 minor repairs (~$80) = about $224 in free work every month, for $97.':
-    'Un Ajuste ($109) + un lavado ($35) + 2 reparaciones menores (~$80) = unos $224 en trabajo gratis cada mes, por $97.',
-  '3 free minor repairs per month (any repair under $60)':
-    '3 reparaciones menores gratis por mes (cualquier arreglo de menos de $60)',
+  '1 emergency callout per month (visit & diagnosis fee applies, from $35 depending on your suburb)':
+    '1 visita de emergencia por mes (se cobra la visita y diagnóstico, desde $35 según tu suburbio)',
+  'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.':
+    'Repuestos o componentes de reemplazo (cadenas, desviadores, mordazas de freno, cables) - te los cotizamos antes de colocarlos y se cobran aparte.',
+  'A Tune-Up ($119) + a wash ($50) + 1 minor repair (~$30) = about $199 in free work every month, for $97.':
+    'Un Ajuste ($119) + un lavado ($50) + 1 reparación menor (~$30) = unos $199 en trabajo gratis cada mes, por $97.',
   '2 free bike washes per month': '2 lavados de bici gratis por mes',
-  'A Tune-Up ($109) + 2 washes ($70) + 3 minor repairs (~$120) = about $299 in free work every month, for $197.':
-    'Un Ajuste ($109) + 2 lavados ($70) + 3 reparaciones menores (~$120) = unos $299 en trabajo gratis cada mes, por $197.',
+  'A Tune-Up ($119) + 2 washes ($100) + 2 minor repairs (~$60) = about $279 in free work every month, for $197.':
+    'Un Ajuste ($119) + 2 lavados ($100) + 2 reparaciones menores (~$60) = unos $279 en trabajo gratis cada mes, por $197.',
 
   // ── Gift card success alert ──────────────────────────────────────────
   '🎁 Gift card purchased! It has been emailed to the recipient with their unique code.':
@@ -1164,12 +1191,12 @@ export default {
   // ── FAQ (landing.html specific answers) ───────────────────────────────
   'We service all Sydney metro including Inner West, Eastern Suburbs, CBD, North Shore, Manly, and Northern Beaches.':
     'Cubrimos toda el área metropolitana de Sydney, incluyendo Inner West, Eastern Suburbs, CBD, North Shore, Manly y Northern Beaches.',
-  'You can reschedule or cancel up to 2 hours before your appointment at no charge.':
-    'Podés reprogramar o cancelar hasta 2 horas antes de tu turno sin cargo.',
-  "Yes, we carry common parts in the van, but they are not included in the service price — they're charged separately at cost price with no markup.":
-    'Sí, llevamos repuestos comunes en la van, pero no están incluidos en el precio del servicio - se cobran aparte a precio de costo sin recargo.',
-  'A basic tune-up takes 45-90 minutes. Full services can take 2-3 hours depending on the work required.':
-    'Un ajuste básico toma 45-90 minutos. Los servicios completos pueden tomar 2-3 horas según el trabajo requerido.',
+  "You can reschedule or cancel from the link in your booking confirmation, or by calling us. It's free with more than 24 hours' notice; with less, a fee of up to the visit & diagnosis fee may apply.":
+    'Podés reprogramar o cancelar desde el enlace de tu confirmación de reserva, o llamándonos. Es gratis con más de 24 horas de aviso; con menos, puede cobrarse hasta el valor de la visita y diagnóstico.',
+  "Yes. We carry inner tubes in the common sizes, and any other part your bike needs we source and come back to fit. Parts are not included in the service price - the mechanic quotes them before fitting anything, and they're charged separately.":
+    'Sí. Llevamos cámaras de aire en las medidas más comunes, y cualquier otro repuesto que necesite tu bici lo conseguimos y volvemos a colocarlo. Los repuestos no están incluidos en el precio del servicio - el mecánico te los cotiza antes de colocar nada, y se cobran aparte.',
+  "A Tune-Up takes about an hour, a Standard Service about 1.5 hours, a Standard+ Service about 2.5 hours and an Ultimate Overhaul about 4 hours. You'll see the estimate when you book.":
+    'Un Ajuste lleva cerca de una hora, un Servicio Estándar unas 1,5 horas, un Servicio Estándar+ unas 2,5 horas y una Revisión Completa unas 4 horas. Vas a ver la estimación al reservar.',
   'We accept all major credit cards, debit cards, Apple Pay, and Google Pay. Payment is taken after service completion.':
     'Aceptamos todas las tarjetas de crédito y débito principales, Apple Pay y Google Pay. El pago se cobra al completar el servicio.',
   'Still have questions?': '¿Tenés más preguntas?',
@@ -1185,19 +1212,16 @@ export default {
   'We come to your office, warehouse or depot. Zero travel time for your team.':
     'Vamos a tu oficina, depósito o almacén. Cero tiempo de viaje para tu equipo.',
   'Volume pricing': 'Precios por volumen',
-  'Custom rates for 5+ bikes. The more bikes, the better the deal.':
-    'Tarifas personalizadas para 5+ bicis. Cuantas más bicis, mejor el precio.',
+  'Custom rates from 4 bikes. The more bikes, the better the deal.':
+    'Tarifas personalizadas desde 4 bicis. Cuantas más bicis, mejor el precio.',
   'Priority scheduling': 'Turnos prioritarios',
   'Fleet clients get first access to bookings and a dedicated point of contact.':
     'Los clientes de flota tienen acceso prioritario a turnos y un contacto dedicado.',
   'Service reports': 'Informes de servicio',
   'Full PDF report per bike after every visit. Track the health of your entire fleet.':
     'Informe PDF completo por bici después de cada visita. Seguí el estado de toda tu flota.',
-  'bikes serviced': 'bicis reparadas',
-  'response time': 'tiempo de respuesta',
-  'call-out for fleets': 'de visita para flotas',
   'Get a fleet quote': 'Cotizá tu flota',
-  "We'll reply within 2 business hours": 'Te respondemos dentro de 2 horas hábiles',
+  "We'll reply within one business day": 'Te respondemos dentro de un día hábil',
   'Business name *': 'Nombre de la empresa *',
   'Your name *': 'Tu nombre *',
   'Work email *': 'Correo laboral *',
@@ -1221,15 +1245,14 @@ export default {
   'Request Fleet Quote': 'Solicitar Cotización de Flota',
   "No commitment required. We'll build a custom plan for your team.":
     'Sin compromiso. Armamos un plan a medida para tu equipo.',
-  "Thanks! We'll be in touch within 2 business hours.":
-    '¡Gracias! Te contactamos dentro de 2 horas hábiles.',
+  "Thanks! We'll be in touch within one business day.":
+    '¡Gracias! Te contactamos dentro de un día hábil.',
   'Check your inbox for a confirmation.': 'Revisá tu correo para la confirmación.',
   'Quote Requested': 'Cotización Solicitada',
   'Something went wrong. Please email us directly.':
     'Algo salió mal. Por favor escribinos directamente.',
 
   // ── Final CTA ───────────────────────────────────────────────────────────
-  'Ready to Experience Premium Bike Service?': '¿Listo para Experimentar un Servicio Premium?',
 
   // ── Footer ──────────────────────────────────────────────────────────────
   'Professional bike service at your doorstep.': 'Servicio profesional de bicicletas en tu puerta.',
@@ -1403,6 +1426,10 @@ export default {
   Before: 'Antes',
   After: 'Después',
   '⭐ Rate this mechanic': '⭐ Califica al mecánico',
+  'Thanks for telling us': 'Gracias por contarnos',
+  "We're sorry it wasn't a great experience. If something we fixed isn't right, it's covered by our 14-day guarantee.":
+    'Lamentamos que la experiencia no haya sido buena. Si algo que reparamos no quedó bien, lo cubre nuestra garantía de 14 días.',
+  'Report a problem': 'Reportar un problema',
   'Thanks for the 5 stars!': '¡Gracias por las 5 estrellas!',
   'Would you mind leaving a quick Google review? It helps other Sydney cyclists find us.':
     '¿Nos dejas una reseña rápida en Google? Ayuda a que otros ciclistas de Sydney nos encuentren.',
@@ -1436,7 +1463,7 @@ export default {
   'Type a message': 'Escribe un mensaje',
   'Toggle password visibility': 'Mostrar u ocultar la contraseña',
   'Could not enable notifications:': 'No se pudieron activar las notificaciones:',
-  '100% Satisfaction': '100% Satisfacción',
+  '14-day guarantee': 'Garantía de 14 días',
   'Trusted by cyclists across Sydney': 'Elegido por ciclistas de todo Sydney',
   'Be the first to leave a review': 'Sé el primero en dejar una reseña',
   'Real reviews from Sydney cyclists will show up here as soon as clients start sharing their experience.':
@@ -1484,9 +1511,10 @@ export default {
     'Las actualizaciones en vivo se detuvieron. Recargá para reintentar.',
   '⏳ Pending confirmation': '⏳ Pendiente de confirmación',
   '✅ Confirmed': '✅ Confirmada',
-  '🚐 Mechanic on the way!': '🚐 ¡El mecánico está en camino!',
+  '🛻 Mechanic on the way!': '🛻 ¡El mecánico está en camino!',
   '✅ Service completed': '✅ Servicio completado',
   Van: 'Camioneta',
+  Mechanic: 'Mecánico',
   'Service price': 'Precio del servicio',
   'Locating mechanic...': 'Ubicando al mecánico...',
   Live: 'En vivo',
@@ -1567,6 +1595,7 @@ export default {
     'Ajustamos el cambio y la tensión del cable para que entre limpio.',
   'Replace outer and inner cables.': 'Cambiamos los cables y las fundas.',
   'Professional fitting of accessories.': 'Montaje profesional de accesorios.',
+  'Your bike washed and dried.': 'Lavamos y secamos tu bici.',
   'Full assembly of a new boxed bike. Price change depending on the size and kind of bike.':
     'Armamos tu bici nueva desde la caja. El precio cambia según el tamaño y el tipo de bici.',
   'Urgent same-day help. Contact us directly on 0433 963 250 and we quote your repair.':
@@ -1591,16 +1620,160 @@ export default {
   'Tubeless conversion per wheel.': 'Conversión a tubeless, por rueda.',
   'Per spoke, includes wheel re-true': 'Por rayo, con centrado de la rueda incluido',
   'New tyre fitted, tyre cost extra': 'Colocamos la cubierta nueva; la cubierta se cobra aparte',
+  // 7-nov-2026: the catalog split into variants (brakes, gears, tubes,
+  // tubeless, handlebars). Card heading = table name, so one entry each.
+  'Inner Tube Replacement': 'Cambio de Cámara',
+  'Inner Tube Replacement - E-bike': 'Cambio de Cámara - E-bike',
+  'Tubeless Puncture Repair': 'Reparación de Pinchazo Tubeless',
+  'Tubeless Rim Tape': 'Cinta Tubeless de Llanta',
+  'Tubeless Rim Tape - with CushCore': 'Cinta Tubeless de Llanta - con CushCore',
+  'Tubeless Sealant Top-Up': 'Recarga de Sellante Tubeless',
+  'Tubeless Tyre Replacement': 'Cambio de Cubierta Tubeless',
+  'Tubeless Tyre Replacement - with CushCore': 'Cambio de Cubierta Tubeless - con CushCore',
+  'CushCore Install': 'Instalación de CushCore',
+  'Brake Adjustment - V-brake / Mechanical': 'Ajuste de Frenos - V-brake / Mecánico',
+  'Brake Adjustment - Hydraulic': 'Ajuste de Frenos - Hidráulico',
+  'Brake Adjustment - Hydraulic + Rotor True': 'Ajuste de Frenos - Hidráulico + Centrado de Disco',
+  'Brake Lever Replacement': 'Cambio de Maneta de Freno',
+  'Brake Install - External Routing': 'Instalación de Freno - Cableado Externo',
+  'Brake Install - Internal Routing': 'Instalación de Freno - Cableado Interno',
+  'Brake Hose - Hydraulic, External': 'Manguera de Freno Hidráulico - Externa',
+  'Brake Hose - Hydraulic, Internal': 'Manguera de Freno Hidráulico - Interna',
+  'Gear Adjustment - up to 8-speed': 'Ajuste de Cambios - hasta 8 velocidades',
+  'Gear Adjustment - 10/11/12-speed': 'Ajuste de Cambios - 10/11/12 velocidades',
+  'Gear Adjustment - Electronic': 'Ajuste de Cambios - Electrónico',
+  'Cable & Housing - Mechanical, External': 'Cables y Fundas - Mecánico, Externo',
+  'Cable & Housing - Mechanical, Internal': 'Cables y Fundas - Mecánico, Interno',
+  'Grip Install': 'Instalación de Puños',
+  'Handlebar Replacement - Flat': 'Cambio de Manubrio - Plano',
+  'Handlebar Replacement - Flat, Cut to Size': 'Cambio de Manubrio - Plano, Cortado a Medida',
+  'Handlebar Replacement - Road': 'Cambio de Manubrio - Ruta',
+  'Headset Service - Internal Routing': 'Servicio de Dirección - Cableado Interno',
+  'A Standard Service for e-bikes, plus a check of the electrical connections and every bolt.':
+    'Un Standard Service para e-bikes, más revisión de las conexiones eléctricas y de toda la tornillería.',
+  'Tune-Up plus drivetrain clean, bearings cleaned, minor wheel true and inspection report.':
+    'Todo el Tune-Up más limpieza de transmisión, limpieza de rodamientos, centrado suave de ruedas e informe de revisión.',
+  'Everything in Standard plus new cable housing and steel inner cables, wheel truing, headset check and hydraulic brakes bled of air bubbles (no oil change).':
+    'Todo lo del Standard más fundas y cables de acero nuevos, centrado de ruedas, revisión de la dirección y purga de burbujas de aire en frenos hidráulicos (sin cambio de aceite).',
+  'New tyre fitted on a wheel with an inner tube. Tyre not included.':
+    'Colocamos una cubierta nueva en una rueda con cámara. La cubierta no está incluida.',
+  'Tubeless setup per wheel: new rim tape and sealant, tyre mounted. Valve not included.':
+    'Armado tubeless por rueda: cinta y sellante nuevos, cubierta montada. La válvula no está incluida.',
+  'Significant spoke tension correction. Nipples included.':
+    'Corregimos desvíos grandes ajustando la tensión de los rayos. Niples incluidos.',
+  'Disc pads (caliper aligned) or V-brake pads, per brake.':
+    'Pastillas de disco (con el caliper alineado) o zapatas de V-brake, por freno.',
+  'Full hydraulic bleed with fresh oil, per brake.':
+    'Purga hidráulica completa con aceite nuevo, por freno.',
+  'Fit and size a new chain, gears adjusted. Chain not included.':
+    'Colocamos una cadena nueva a la medida y ajustamos los cambios. La cadena no está incluida.',
+  'Bottom bracket cleaned and greased, or replaced if needed. Part not included.':
+    'Limpiamos y engrasamos la caja pedalera, o la cambiamos si hace falta. La pieza no está incluida.',
+  'Clean, adjust and regrease headset. Bearings always cleaned.':
+    'Limpiamos, engrasamos y ajustamos la dirección. Los rodamientos siempre se limpian.',
+  'Flat tyre fixed with a new inner tube, per wheel. Tube not included.':
+    'Arreglamos el pinchazo con una cámara nueva, por rueda. La cámara no está incluida.',
+  'V-brake or mechanical disc brake adjusted, per brake. Levers checked.':
+    'Ajustamos frenos V-brake o de disco mecánico, por freno. Revisamos las manetas.',
+  'Brake fitted with external routing, per brake.':
+    'Instalamos el freno con cableado externo, por freno.',
+  'Derailleur indexing and cable tension, up to 8-speed.':
+    'Ajustamos el cambio y la tensión del cable, hasta 8 velocidades.',
+  'Outer housing and steel inner cable replaced, external routing.':
+    'Cambiamos la funda y el cable de acero, cableado externo.',
+  'Flat handlebar replaced, controls refitted.':
+    'Cambiamos el manubrio plano y volvemos a montar los comandos.',
+  'New inner tube on an e-bike wheel. Tube not included.':
+    'Cámara nueva en una rueda de e-bike. La cámara no está incluida.',
+  'From $55: a plug, or a full strip to fix the tape or valve with fresh sealant.':
+    'Desde $55: un tapón, o desarme completo para arreglar la cinta o la válvula con sellante nuevo.',
+  'New tubeless rim tape, per wheel.': 'Cinta tubeless nueva en la llanta, por rueda.',
+  'New tubeless rim tape on a wheel with a CushCore insert, per wheel.':
+    'Cinta tubeless nueva en una rueda con inserto CushCore, por rueda.',
+  'Sealant top-up only, per wheel.': 'Solo recarga de sellante, por rueda.',
+  'New tubeless tyre fitted, per wheel. Tyre and sealant not included.':
+    'Colocamos una cubierta tubeless nueva, por rueda. La cubierta y el sellante no están incluidos.',
+  'New tubeless tyre fitted over a CushCore insert, per wheel. Tyre and sealant not included.':
+    'Colocamos una cubierta tubeless nueva sobre un inserto CushCore, por rueda. La cubierta y el sellante no están incluidos.',
+  'CushCore insert installed, per wheel. Sealant and parts not included.':
+    'Instalamos el inserto CushCore, por rueda. El sellante y las piezas no están incluidos.',
+  'Hydraulic disc brake adjusted, per brake. Rotor alignment not included.':
+    'Ajustamos el freno de disco hidráulico, por freno. No incluye centrar el disco.',
+  'Hydraulic disc brake checked for air bubbles and the rotor aligned, per brake.':
+    'Revisamos burbujas de aire en el freno hidráulico y centramos el disco, por freno.',
+  'Brake lever replaced and air bubbles bled out, no oil change.':
+    'Cambiamos la maneta de freno y sacamos las burbujas de aire, sin cambio de aceite.',
+  'Brake fitted with internal routing, per brake. More if the motor has to come out.':
+    'Instalamos el freno con cableado interno, por freno. Cuesta más si hay que sacar el motor.',
+  'Hydraulic brake hose replaced, external routing.':
+    'Cambiamos la manguera del freno hidráulico, cableado externo.',
+  'Hydraulic brake hose replaced, internal routing.':
+    'Cambiamos la manguera del freno hidráulico, cableado interno.',
+  'Derailleur indexing and cable tension, 10, 11 or 12-speed.':
+    'Ajustamos el cambio y la tensión del cable, 10, 11 o 12 velocidades.',
+  'Electronic shifting adjusted and indexed.': 'Ajustamos y calibramos los cambios electrónicos.',
+  'Outer housing and steel inner cable replaced, internal routing.':
+    'Cambiamos la funda y el cable de acero, cableado interno.',
+  'Flat-bar grips fitted.': 'Instalamos puños en manubrio plano.',
+  'Flat handlebar replaced and cut to width, controls refitted.':
+    'Cambiamos el manubrio plano, lo cortamos a medida y volvemos a montar los comandos.',
+  'Drop handlebar replaced. New bar tape required, not included.':
+    'Cambiamos el manubrio de ruta. Requiere cinta nueva, que no está incluida.',
+  'Headset serviced on a bike with internal cable routing. Bearings always cleaned.':
+    'Servicio de dirección en bicis con cableado interno. Los rodamientos siempre se limpian.',
+  'Standard Service for e-bikes, plus electrical checks':
+    'Standard Service para e-bikes, más revisión eléctrica',
+  'Everything in Standard + new cables & housing': 'Todo lo del Standard + cables y fundas nuevos',
+  'New inner tube fitted, per wheel (tube extra)':
+    'Cámara nueva colocada, por rueda (cámara aparte)',
+  'New inner tube on an e-bike wheel (tube extra)':
+    'Cámara nueva en rueda de e-bike (cámara aparte)',
+  'New tubeless tyre fitted (tyre and sealant extra)':
+    'Cubierta tubeless nueva colocada (cubierta y sellante aparte)',
+  'Tubeless tyre fitted over CushCore (tyre and sealant extra)':
+    'Cubierta tubeless sobre CushCore (cubierta y sellante aparte)',
+  'New tape and sealant, tyre mounted (valve extra)':
+    'Cinta y sellante nuevos, cubierta montada (válvula aparte)',
+  'Plug, or full strip with fresh sealant': 'Tapón, o desarme completo con sellante nuevo',
+  'New tubeless rim tape, per wheel': 'Cinta tubeless nueva, por rueda',
+  'New rim tape on a wheel with CushCore': 'Cinta nueva en rueda con CushCore',
+  'Fresh sealant, per wheel': 'Sellante nuevo, por rueda',
+  'CushCore insert fitted (sealant and parts extra)':
+    'Inserto CushCore instalado (sellante y piezas aparte)',
+  'Full spoke tension & rim alignment, nipples included':
+    'Tensión completa de rayos y alineación de llanta, niples incluidos',
+  'Per brake, levers checked': 'Por freno, revisamos las manetas',
+  'Per brake, rotor alignment not included': 'Por freno, sin centrar el disco',
+  'Air bubbles checked, rotor aligned': 'Revisión de burbujas y disco centrado',
+  'Disc (caliper aligned) or V-brake, per brake': 'Disco (caliper alineado) o V-brake, por freno',
+  'Lever swapped, bubbles bled, no oil change':
+    'Maneta nueva, purga de burbujas, sin cambio de aceite',
+  'Brake fitted, external routing': 'Freno instalado, cableado externo',
+  'Brake fitted, internal routing': 'Freno instalado, cableado interno',
+  'Hydraulic hose replaced, external routing': 'Manguera hidráulica nueva, cableado externo',
+  'Hydraulic hose replaced, internal routing': 'Manguera hidráulica nueva, cableado interno',
+  'Indexing for 10, 11 or 12-speed': 'Indexado para 10, 11 o 12 velocidades',
+  'Electronic shifting adjusted': 'Cambios electrónicos ajustados',
+  'Chain fitted, gears adjusted (chain extra)':
+    'Cadena colocada, cambios ajustados (cadena aparte)',
+  'Housing and steel inner cable, external routing': 'Funda y cable de acero, cableado externo',
+  'Housing and steel inner cable, internal routing': 'Funda y cable de acero, cableado interno',
+  'Flat-bar grips fitted': 'Puños colocados en manubrio plano',
+  'Flat bar swapped, controls refitted': 'Manubrio plano nuevo, comandos remontados',
+  'Flat bar swapped and cut to width': 'Manubrio plano nuevo, cortado a medida',
+  'Drop bar swapped (new bar tape required, extra)':
+    'Manubrio de ruta nuevo (requiere cinta nueva, aparte)',
+  'Headset service on bikes with internal cables': 'Dirección en bicis con cableado interno',
   // La pantalla de error que reemplaza la pagina en blanco (PENDIENTES 81).
-  'This screen did not load': 'Esta pantalla no cargo',
+  'This screen did not load': 'Esta pantalla no cargó',
   'Nothing you entered has been lost. Try again, or go back and come in from the home screen.':
-    'No se perdio nada de lo que cargaste. Proba de nuevo, o volve y entra desde la pantalla de inicio.',
-  'Something on this screen did not load': 'Algo de esta pantalla no cargo',
+    'No se perdió nada de lo que cargaste. Probá de nuevo, o volvé y entrá desde la pantalla de inicio.',
+  'Something on this screen did not load': 'Algo de esta pantalla no cargó',
   // Los dos errores de la pantalla de resena. Salen del servidor y se muestran
   // con translateValue(), no estan escritos en el markup - que es por que
   // scripts/i18n-check.mjs no los ve y hay que acordarse de ponerlos aca.
-  'Please sign in to leave a review.': 'Inicia sesion para dejar tu resena.',
-  'This review link has expired.': 'Este link para dejar la resena ya vencio.',
+  'Please sign in to leave a review.': 'Inicia sesión para dejar tu reseña.',
+  'This review link has expired.': 'Este link para dejar la reseña ya venció.',
   // Los contadores de resenas. `{n}` lo reemplaza js/app.js con el numero; hay
   // singular y plural aparte porque "1 resenas" es un error que se ve.
   // Las cuatro de `{n}` no las detecta scripts/i18n-check.mjs: no estan en el
@@ -1608,7 +1781,433 @@ export default {
   // ingles y ningun check se queja.
   'Reviews on Google': 'Reseñas en Google',
   '{n} review on Google': '{n} reseña en Google',
+  'Next available: today at {time}': 'Próximo turno: hoy a las {time}',
+  'Next available: tomorrow at {time}': 'Próximo turno: mañana a las {time}',
+  'Next available: {day} at {time}': 'Próximo turno: {day} a las {time}',
   '{n} reviews on Google': '{n} reseñas en Google',
   '{n} review from our clients': '{n} reseña de nuestros clientes',
   '{n} reviews from our clients': '{n} reseñas de nuestros clientes',
+  // ── La tienda de repuestos LEBYCLE ──
+  Shop: 'Tienda',
+  Cart: 'Carrito',
+  'Loading the shop...': 'Cargando la tienda...',
+  'The shop did not load': 'La tienda no cargó',
+  'All products': 'Todos los productos',
+  Filters: 'Filtros',
+  'Close filters': 'Cerrar filtros',
+  Section: 'Sección',
+  Price: 'Precio',
+  Clear: 'Limpiar',
+  'Show products': 'Ver productos',
+  'Sort the products': 'Ordenar los productos',
+  'Most stocked first': 'Más medidas primero',
+  'Price, low to high': 'Precio, de menor a mayor',
+  'Price, high to low': 'Precio, de mayor a menor',
+  'Name, A to Z': 'Nombre, de la A a la Z',
+  'Nothing matches those filters': 'Nada coincide con esos filtros',
+  'Try removing one of them.': 'Probá quitando alguno.',
+  'Size and fit': 'Medida y calce',
+  Code: 'Código',
+  'One less': 'Uno menos',
+  'One more': 'Uno más',
+  Added: 'Agregado',
+  Remove: 'Quitar',
+  Subtotal: 'Subtotal',
+  'Your cart is empty': 'Tu carrito está vacío',
+  'Parts you add show up here.': 'Los repuestos que agregues aparecen acá.',
+  'Go to the shop': 'Ir a la tienda',
+  'No longer available': 'Ya no está disponible',
+  Back: 'Atrás',
+  'Back to the shop': 'Volver a la tienda',
+  'LEBYCLE parts, delivered': 'Repuestos LEBYCLE, a tu puerta',
+  'Shop all': 'Ver todo',
+  'PARTS SHOP': 'TIENDA DE REPUESTOS',
+  'Not sure which one fits? Send us a photo on WhatsApp and we will tell you — 0433 963 250.':
+    '¿No sabés cuál te sirve? Mandanos una foto por WhatsApp y te decimos — 0433 963 250.',
+  'Delivery is worked out at checkout. [CONFIRMAR PLAZO DE ENTREGA]':
+    'El envío se calcula al pagar. [CONFIRMAR PLAZO DE ENTREGA]',
+  'One of these is no longer in the catalogue. Remove it to keep going.':
+    'Uno de estos ya no está en el catálogo. Quitalo para seguir.',
+  'The same parts we fit, at the door. Tracked delivery across Australia.':
+    'Los mismos repuestos que instalamos, en tu puerta. Envío con seguimiento a toda Australia.',
+  'sizes and fits': 'medidas y calces',
+  Checkout: 'Pagar',
+  'Add to cart': 'Agregar al carrito',
+  'Your order': 'Tu pedido',
+  'Place the order': 'Hacer el pedido',
+  'We need an address and a suburb to send this to.':
+    'Necesitamos una dirección y un barrio para enviarlo.',
+  'Checking the prices...': 'Comprobando los precios...',
+  'The price changed to': 'El precio cambió a',
+  Order: 'Pedido',
+  'Order placed': 'Pedido hecho',
+  Email: 'Email',
+  Phone: 'Teléfono',
+  'Street address': 'Dirección',
+  Suburb: 'Barrio',
+  Postcode: 'Código postal',
+  'Back to the cart': 'Volver al carrito',
+  'Go to the home screen': 'Ir al inicio',
+  // La tienda de escritorio (shop.html)
+  'Skip to the shop': 'Ir a la tienda',
+  'LEBYCLE parts, straight from the maker': 'Repuestos LEBYCLE, directo de fábrica',
+  'Delivered across Australia': 'Envío a toda Australia',
+  Parts: 'Repuestos',
+  Tools: 'Herramientas',
+  Accessories: 'Accesorios',
+  Care: 'Mantenimiento',
+  Gear: 'Equipamiento',
+  'Search the shop': 'Buscar en la tienda',
+  'mobile bike service across Sydney': 'servicio de bicicletas a domicilio en todo Sydney',
+  Terms: 'Términos',
+  'Dr. Bike Sydney, home': 'Dr. Bike Sydney, inicio',
+  Main: 'Principal',
+  'Open the cart': 'Abrir el carrito',
+  'Shop sections': 'Secciones de la tienda',
+  'Search parts and tools': 'Buscar repuestos y herramientas',
+  Search: 'Buscar',
+  'Close the cart': 'Cerrar el carrito',
+  sizes: 'medidas',
+  'Choose size': 'Elegir medida',
+  'Workshop grade, trade price': 'Calidad de taller, precio de taller',
+  'The parts we use,': 'Los repuestos que usamos,',
+  'for sale': 'a la venta',
+  'One brand, on purpose. LEBYCLE makes the workshop stands, the tools and the wear parts our own mechanics use, and we sell the same parts here, ordered straight from the factory.':
+    'Una sola marca, a propósito. LEBYCLE fabrica los soportes de taller, las herramientas y los repuestos de desgaste que usan nuestros mecánicos, y acá vendemos esos mismos repuestos, pedidos directo a la fábrica.',
+  'Most stocked': 'Más surtido',
+  'See all': 'Ver todo',
+  'Our workshop has wheels': 'Nuestro taller tiene ruedas',
+  'There is no shop to drive to. The mechanic brings the tools to your door, anywhere in Sydney.':
+    'No hay un local al que ir. El mecánico lleva las herramientas hasta tu puerta, en cualquier parte de Sydney.',
+  'The parts in this shop are the ones our mechanics reach for. Not sure which one fits your bike? Send us a photo on WhatsApp and we tell you.':
+    'Los repuestos de esta tienda son los que usan nuestros mecánicos. ¿No sabés cuál le sirve a tu bici? Mandanos una foto por WhatsApp y te decimos.',
+  products: 'productos',
+  'every size and fit lives inside its product': 'cada medida y calce está dentro de su producto',
+  'Clear all filters': 'Quitar todos los filtros',
+  Showing: 'Mostrando',
+  of: 'de',
+  Show: 'Mostrar',
+  Sort: 'Ordenar',
+  Previous: 'Anterior',
+  Next: 'Siguiente',
+  Page: 'Página',
+  'See all products': 'Ver todos los productos',
+  'Not sure? Read it off the tyre wall': '¿No estás seguro? Leelo en el costado de la cubierta',
+  options: 'opciones',
+  'One size': 'Medida única',
+  'Not sure which one fits?': '¿No sabés cuál te sirve?',
+  'Send us a photo on': 'Mandanos una foto por',
+  Specs: 'Especificaciones',
+  'One of these is no longer in the shop. Remove it to keep going.':
+    'Uno de estos ya no está en la tienda. Quitalo para seguir.',
+  'Keep shopping': 'Seguir comprando',
+  'Go to Dr. Bike Sydney': 'Ir a Dr. Bike Sydney',
+  Pages: 'Páginas',
+  'This page is not available': 'Esta página no está disponible',
+  'Results for': 'Resultados para',
+  'More in': 'Más en',
+  Selected: 'Elegido',
+  'Sizes in this product': 'Medidas en este producto',
+  Brand: 'Marca',
+  // La tienda: el pago con tarjeta
+  'Where it goes': 'A dónde va',
+  Card: 'Tarjeta',
+  'Change my details': 'Cambiar mis datos',
+  'Test mode: no money is taken. Use the card 4242 4242 4242 4242, any future date and any CVC.':
+    'Modo de prueba: no se cobra dinero. Usa la tarjeta 4242 4242 4242 4242, cualquier fecha futura y cualquier CVC.',
+  Pay: 'Pagar',
+  'Your card goes straight to Stripe. We never see the number.':
+    'Tu tarjeta va directo a Stripe. Nosotros nunca vemos el número.',
+  'Preparing the payment...': 'Preparando el pago...',
+  'Paying...': 'Pagando...',
+  'Your bank has not confirmed the payment yet. We will email you as soon as it does.':
+    'Tu banco todavía no confirmó el pago. Te escribiremos por correo apenas lo haga.',
+  'Your order is paid': 'Tu pedido está pagado',
+  'We emailed you the details. The tracking number follows as soon as it ships.':
+    'Te enviamos los detalles por correo. El número de seguimiento llega apenas se despache.',
+  'Your payment went through. If no email arrives in a few minutes, call 0433 963 250.':
+    'Tu pago se realizó. Si en unos minutos no te llega un correo, llama al 0433 963 250.',
+  'Test order: no money was taken.': 'Pedido de prueba: no se cobró dinero.',
+  'The card form could not load. Check your connection and try again.':
+    'No se pudo cargar el formulario de la tarjeta. Revisa tu conexión e inténtalo de nuevo.',
+  'The card was not accepted.': 'La tarjeta no fue aceptada.',
+  'The shop checkout is not switched on yet.': 'El pago de la tienda todavía no está activado.',
+  'Your cart is empty.': 'Tu carrito está vacío.',
+  'Some items are no longer available.': 'Algunos productos ya no están disponibles.',
+  'That order has no payment yet.': 'Ese pedido todavía no tiene un pago.',
+  'The amount paid does not match the order.': 'El monto pagado no coincide con el pedido.',
+  // La tienda: stock y agotados
+  'Sold out': 'Agotado',
+  Only: 'Quedan solo',
+  left: 'disponibles',
+  'One of these cannot be bought right now. Remove it or lower the quantity to keep going.':
+    'Algo de esto no se puede comprar ahora. Quítalo o baja la cantidad para seguir.',
+  'Some items are sold out or have fewer left than you asked for.':
+    'Algunos productos están agotados o quedan menos de los que pediste.',
+  // La tienda: envio y plazo
+  Shipping: 'Envío',
+  Free: 'Gratis',
+  'Free shipping': 'Envío gratis',
+  'free over': 'gratis desde',
+  'Delivered in': 'Llega en',
+  'business days': 'días hábiles',
+  'Delivery is worked out at checkout.': 'El envío se calcula al pagar.',
+  // La tienda: destacados y fotos
+  'Show this photo': 'Ver esta foto',
+  Featured: 'Destacados',
+  'includes heavier items': 'incluye artículos más pesados',
+  'Heavier item': 'Artículo más pesado',
+  shipping: 'de envío',
+  // Triage de la reserva (js/triage-questions.js): cada pregunta, ayuda y opcion.
+  'What type of bike is it?': '¿Qué tipo de bici es?',
+  Mountain: 'Montaña',
+  Gravel: 'Gravel',
+  'Hybrid or commuter': 'Híbrida o de ciudad',
+  Kids: 'Infantil',
+  'I am not sure': 'No sé',
+  'Anything else we should know?': '¿Algo más que debamos saber?',
+  'A few words is enough.': 'Con unas pocas palabras alcanza.',
+  'What is going wrong?': '¿Qué está fallando?',
+  'When does it happen, and what do you hear or feel?': '¿Cuándo ocurre y qué se oye o se siente?',
+  'Are you supplying the part yourself?': '¿Traés vos la pieza?',
+  'Yes, I have it': 'Sí, la tengo',
+  'No, please bring one': 'No, por favor traigan una',
+  'What brand are the brakes?': '¿De qué marca son los frenos?',
+  'It is printed on the lever or the brake. It decides which pads, fluid and bleed kit we bring.':
+    'Está impresa en la palanca o en el freno. Define qué pastillas, líquido y kit de purga llevamos.',
+  Other: 'Otra',
+  'Which model are they?': '¿Qué modelo son?',
+  'For example SRAM Code or Shimano SLX.': 'Por ejemplo SRAM Code o Shimano SLX.',
+  'How do the brakes work?': '¿Cómo funcionan los frenos?',
+  'Hydraulic brakes have a fluid-filled hose. Cable brakes have a thin steel wire.':
+    'Los frenos hidráulicos tienen una manguera con líquido. Los de cable tienen un cable de acero delgado.',
+  Hydraulic: 'Hidráulicos',
+  Cable: 'De cable',
+  'Resin or metallic pads?': '¿Pastillas de resina o metálicas?',
+  'Resin is quieter. Metallic lasts longer. Skip this if you do not know.':
+    'La resina es más silenciosa. La metálica dura más. Si no lo sabés, salteá esta pregunta.',
+  Resin: 'Resina',
+  Metallic: 'Metálica',
+  'What brakes does the bike have today?': '¿Qué frenos tiene hoy la bici?',
+  'Disc brakes': 'Frenos de disco',
+  'Rim brakes': 'Frenos de llanta',
+  'What size is the tyre?': '¿Qué medida tiene la cubierta?',
+  'Printed on the side of the tyre, for example 29 x 2.1 or 700 x 28c.':
+    'Está impresa en el costado de la cubierta, por ejemplo 29 x 2.1 o 700 x 28c.',
+  'Does the tyre use a tube or run tubeless?': '¿La cubierta lleva cámara o es tubeless?',
+  Tube: 'Con cámara',
+  Tubeless: 'Tubeless',
+  'Are you bringing the tyre yourself?': '¿Traés vos la cubierta?',
+  'How many spokes are broken?': '¿Cuántos rayos están rotos?',
+  'One spoke': 'Un rayo',
+  'Two spokes': 'Dos rayos',
+  'Three or more': 'Tres o más',
+  'What brand is the hub?': '¿De qué marca es la maza?',
+  'The hub is the centre of the wheel. The name is usually printed on its body.':
+    'La maza es el centro de la rueda. El nombre suele estar impreso en su cuerpo.',
+  'Are any spokes broken?': '¿Hay algún rayo roto?',
+  'If a spoke is broken, the right service is Spoke Replacement.':
+    'Si hay un rayo roto, el servicio correcto es Reemplazo de Rayo.',
+  'No, none are broken': 'No, ninguno está roto',
+  'Yes, at least one': 'Sí, al menos uno',
+  'How many speeds does the bike have?': '¿Cuántas velocidades tiene la bici?',
+  'Count the sprockets on the rear wheel.': 'Contá los piñones de la rueda trasera.',
+  'Single speed': 'Una sola velocidad',
+  '7 speeds or fewer': '7 velocidades o menos',
+  '8 speeds': '8 velocidades',
+  '9 speeds': '9 velocidades',
+  '10 speeds': '10 velocidades',
+  '11 speeds': '11 velocidades',
+  '12 speeds': '12 velocidades',
+  '13 speeds': '13 velocidades',
+  'What brand is the frame?': '¿De qué marca es el cuadro?',
+  'Every frame has its own derailleur hanger. Add the model too if you know it.':
+    'Cada cuadro tiene su propia patilla de cambio. Agregá también el modelo si lo sabés.',
+  'Is the bottom bracket threaded or press-fit?': '¿La caja pedalera es roscada o press-fit?',
+  'The bottom bracket is where the cranks meet the frame.':
+    'La caja pedalera es donde las bielas se unen al cuadro.',
+  Threaded: 'Roscada',
+  'Press-fit': 'Press-fit',
+  'How do the gears shift?': '¿Cómo se accionan los cambios?',
+  'Electronic systems have a battery and no gear cables, for example Shimano Di2 or SRAM AXS.':
+    'Los sistemas electrónicos tienen batería y no tienen cables de cambio, por ejemplo Shimano Di2 o SRAM AXS.',
+  Electronic: 'Electrónicos',
+  'Front or rear derailleur?': '¿Descarrilador delantero o trasero?',
+  Rear: 'Trasero',
+  Front: 'Delantero',
+  Both: 'Los dos',
+  'Which cables need replacing?': '¿Qué cables hay que cambiar?',
+  'Brake cables': 'Cables de freno',
+  'Gear cables': 'Cables de cambio',
+  'Who makes the motor?': '¿Quién fabrica el motor?',
+  'The logo is on the motor, near the pedals.': 'El logo está en el motor, cerca de los pedales.',
+  'Brose or Specialized': 'Brose o Specialized',
+  'Do you have the motor app on your phone?': '¿Tenés la app del motor en el celular?',
+  'For example Bosch eBike Flow or Shimano E-TUBE Project.':
+    'Por ejemplo Bosch eBike Flow o Shimano E-TUBE Project.',
+  'Yes, it is installed': 'Sí, está instalada',
+  'No, I do not have it': 'No, no la tengo',
+  'What brand is the suspension?': '¿De qué marca es la suspensión?',
+  'The name is printed on the fork leg or the shock body.':
+    'El nombre está impreso en la barra de la horquilla o en el cuerpo del amortiguador.',
+  'Which model is it?': '¿Qué modelo es?',
+  'For example Fox 34 or RockShox Pike.': 'Por ejemplo Fox 34 o RockShox Pike.',
+  'What year is it?': '¿De qué año es?',
+  'Roughly is fine. It is often on a sticker on the fork leg.':
+    'Aproximado está bien. Muchas veces figura en una calcomanía en la barra de la horquilla.',
+  'Is it the fork or the rear shock?': '¿Es la horquilla o el amortiguador trasero?',
+  Fork: 'Horquilla',
+  'Rear shock': 'Amortiguador trasero',
+  'Are you fitting a new handlebar or refitting your current one?':
+    '¿Se instala un manillar nuevo o se vuelve a colocar el actual?',
+  'A new one': 'Uno nuevo',
+  'My current one': 'El que tengo ahora',
+  'What is the headset doing?': '¿Qué le pasa a la dirección?',
+  'Feels loose or knocks': 'Se siente floja o golpetea',
+  'Feels rough or notchy': 'Se siente áspera o trabada',
+  'Just due for a service': 'Solo le toca el servicio',
+  'What would you like to improve?': '¿Qué te gustaría mejorar?',
+  'Comfort on the saddle': 'La comodidad en el asiento',
+  'Knee or back pain': 'Dolor de rodillas o de espalda',
+  'A general setup': 'Un ajuste general',
+  'What would you like us to install?': '¿Qué querés que instalemos?',
+  Rack: 'Portaequipaje',
+  Mudguards: 'Guardabarros',
+  Lights: 'Luces',
+  'Bottle cage': 'Portabidón',
+  Pedals: 'Pedales',
+  'Something else': 'Otra cosa',
+  'Is the bike still in its box?': '¿La bici sigue en su caja?',
+  'Yes, it is still boxed': 'Sí, sigue en la caja',
+  'No, it is out of the box': 'No, ya está fuera de la caja',
+  'Are all the parts there?': '¿Están todas las piezas?',
+  'Yes, everything is there': 'Sí, está todo',
+  'No, something is missing': 'No, falta algo',
+  // Triage de la reserva, paso 1: el encabezado del panel y el aviso de la cinta.
+  'Help us bring the right part': 'Ayudanos a llevar la pieza correcta',
+  'Optional. Skip anything you are not sure about.': 'Opcional. Omití lo que no sepas.',
+  'The bar tape we fit comes in black.': 'La cinta de manubrio que colocamos es negra.',
+  // La foto del triage. 'Remove photo' ya esta mas arriba (la resena lo usa de
+  // aria-label) y una clave repetida hace fallar scripts/i18n-check.mjs.
+  'Add a photo of your bike': 'Sumá una foto de tu bici',
+  'It is how the mechanic knows which parts to bring before he heads out.':
+    'Así el mecánico sabe qué repuestos llevar antes de salir.',
+  'Take a photo': 'Sacar una foto',
+  'That photo is too big to send. Your booking is not affected.':
+    'Esa foto es demasiado grande para enviarla. Tu reserva no se ve afectada.',
+  'We could not read that photo. Your booking is not affected.':
+    'No pudimos leer esa foto. Tu reserva no se ve afectada.',
+  // The parts price list (js/parts-prices.js), 25-oct-2026.
+  'Parts prices': 'Precios de repuestos',
+  'Final prices, fitted by your mechanic.': 'Precios finales, colocados por tu mecánico.',
+  'Search parts': 'Buscar repuestos',
+  'Your mechanic shows you the part and its price before fitting it - nothing goes on without your OK.':
+    'Tu mecánico te muestra el repuesto y su precio antes de colocarlo: no se instala nada sin tu OK.',
+  'No parts match your search.': 'Ningún repuesto coincide con tu búsqueda.',
+  'Loading prices...': 'Cargando precios...',
+  'The price list could not be loaded right now. Your mechanic will still show you every price before fitting anything.':
+    'No pudimos cargar la lista de precios ahora. Igual tu mecánico te mostrará cada precio antes de colocar nada.',
+  'Parts are quoted on the spot - your mechanic tells you the price before fitting anything.':
+    'Los repuestos se cotizan en el momento: tu mecánico te dice el precio antes de colocar nada.',
+  'Parts are extra if your bike needs any - you approve each one first.':
+    'Los repuestos van aparte si tu bici los necesita: apruebas cada uno antes.',
+  'See parts prices': 'Ver precios de repuestos',
+  // Tracking: the finish once the mechanic is there (26-oct-2026).
+  '🔧 Service in progress': '🔧 Servicio en curso',
+  'Should be done around': 'Debería estar listo alrededor de las',
+  'Done around FINISH': 'Termina aprox. FINISH',
+  // The phone home, redesigned (3-nov-2026).
+  'Visit fee, from': 'Visita, desde',
+  '{n} Google review': '{n} reseña en Google',
+  '{n} Google reviews': '{n} reseñas en Google',
+  'Favourite jobs: truing and building wheels.': 'Trabajos favoritos: centrar y armar ruedas.',
+  'AI check · free': 'Revisión con IA · gratis',
+  "Tell us what's happening. Our AI suggests the right service and its price.":
+    'Cuéntanos qué le pasa. Nuestra IA te sugiere el servicio indicado y su precio.',
+  'e.g. The gears slip when I pedal hard': 'Ej.: los cambios saltan cuando pedaleo fuerte',
+  'Describe the problem first.': 'Primero describe el problema.',
+  'Suggest a service': 'Sugerir un servicio',
+  'Nothing is booked until you choose.': 'No se reserva nada hasta que tú elijas.',
+  'Do you come to my suburb?': '¿Llegan a mi suburbio?',
+  'Same-day within about 45 minutes of our Northern Beaches base: Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, by arrangement.':
+    'En el día, a unos 45 minutos de nuestra base en Northern Beaches: Northern Beaches, North Shore, el CBD, Inner West y Eastern Suburbs. Más lejos, como Hornsby, con coordinación previa.',
+  'Suburb or postcode': 'Suburbio o código postal',
+  'e.g. Manly or 2095': 'Ej.: Manly o 2095',
+  'Check fee': 'Ver tarifa',
+  'Good to know': 'Bueno saber',
+  'Visit & diagnosis fee': 'Visita y diagnóstico',
+  'From $35, depending on your suburb.': 'Desde $35, según tu suburbio.',
+  'Parts are extra': 'Los repuestos van aparte',
+  'Charged separately unless stated.': 'Se cobran aparte salvo que se indique lo contrario.',
+  'NSW public holidays +20%': 'Feriados de NSW +20%',
+  'Saturday is normal price.': 'El sábado tiene precio normal.',
+  'Talk to Dr. Bike directly': 'Habla directo con Dr. Bike',
+  'Message on WhatsApp': 'Escribir por WhatsApp',
+  // drbikesydney.com.au/reviews (reviews.html, js/reviews-page.js), 2026-11-20.
+  'Customer reviews': 'Reseñas de clientes',
+  'What Sydney riders say about our mobile bike repairs.':
+    'Lo que dicen los ciclistas de Sydney de nuestras reparaciones a domicilio.',
+  'Write a review': 'Escribir una reseña',
+  'No account needed. Your review shows with your first name and last initial.':
+    'No hace falta cuenta. Tu reseña se muestra con tu nombre y la inicial de tu apellido.',
+  'Your rating': 'Tu calificación',
+  '(optional, up to 6)': '(opcional, hasta 6)',
+  'Add photos': 'Agregar fotos',
+  'Photos appear with your review.': 'Las fotos se muestran con tu reseña.',
+  'Only Dr. Bike sees it, so we can reply. Never shown on the page.':
+    'Solo lo ve Dr. Bike, para poder responderte. Nunca se muestra en la página.',
+  'Post review': 'Publicar reseña',
+  'Your review is live on this page.': 'Tu reseña ya está publicada en esta página.',
+  'Some photos could not be uploaded, so the review went up without them.':
+    'Algunas fotos no se pudieron subir, así que la reseña se publicó sin ellas.',
+  'All reviews': 'Todas las reseñas',
+  'Loading reviews...': 'Cargando reseñas...',
+  'Earlier reviews, first posted on our Google profile':
+    'Reseñas anteriores, publicadas primero en nuestro perfil de Google',
+  Privacy: 'Privacidad',
+  'Dr. Bike Sydney home': 'Inicio de Dr. Bike Sydney',
+  'e.g. Sarah Miller': 'Ej.: Sara Martínez',
+  'How was the service? What did we fix?': '¿Cómo fue el servicio? ¿Qué arreglamos?',
+  'Open photo': 'Abrir foto',
+  'Close photo': 'Cerrar foto',
+  Okay: 'Normal',
+  'Verified booking': 'Reserva verificada',
+  'Could not load the reviews. Please refresh the page.':
+    'No se pudieron cargar las reseñas. Recargá la página.',
+  'No reviews here yet': 'Todavía no hay reseñas acá',
+  'Be the first to write one.': 'Sé el primero en escribir una.',
+  'Up to 6 photos, please.': 'Hasta 6 fotos, por favor.',
+  'That photo could not be read. Please try another.': 'No se pudo leer esa foto. Probá con otra.',
+  'Please choose from 1 to 5 stars.': 'Elegí de 1 a 5 estrellas.',
+  'Please add your name.': 'Agregá tu nombre.',
+  'Please write a few words about the service.': 'Escribí unas palabras sobre el servicio.',
+  'Posting...': 'Publicando...',
+  'Connection error. Please try again.': 'Error de conexión. Intentá de nuevo.',
+  '{n} review': '{n} reseña',
+  '{n} reviews': '{n} reseñas',
+  '1 out of 5 stars': '1 de 5 estrellas',
+  '2 out of 5 stars': '2 de 5 estrellas',
+  '3 out of 5 stars': '3 de 5 estrellas',
+  '4 out of 5 stars': '4 de 5 estrellas',
+  '5 out of 5 stars': '5 de 5 estrellas',
+  '1 star': '1 estrella',
+  '2 stars': '2 estrellas',
+  '3 stars': '3 estrellas',
+  '4 stars': '4 estrellas',
+  '5 stars': '5 estrellas',
+  'Please leave links out of your review.': 'Por favor, no pongas links en tu reseña.',
+  'That name is too long.': 'Ese nombre es demasiado largo.',
+  'Please keep it under 1000 characters.': 'Por favor, que no pase de 1000 caracteres.',
+  'That email does not look right.': 'Ese email no parece correcto.',
+  'One of the photos could not be read. Please try another.':
+    'No se pudo leer una de las fotos. Probá con otra.',
+  'The security check did not pass. Please try again.':
+    'La verificación de seguridad no pasó. Intentá de nuevo.',
+  'You have already left reviews today. Thank you!': 'Ya dejaste reseñas hoy. ¡Gracias!',
+  'Reviews are not open yet. Please try again later.':
+    'Las reseñas todavía no están abiertas. Intentá más tarde.',
+  'Your review could not be saved. Please try again.':
+    'No se pudo guardar tu reseña. Intentá de nuevo.',
+  'Too many requests. Please slow down.': 'Demasiados intentos. Esperá un momento.',
+  'Read all reviews': 'Ver todas las reseñas',
 };

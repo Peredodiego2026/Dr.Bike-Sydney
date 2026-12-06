@@ -82,6 +82,7 @@ function byId(id) {
   byId('auto-wire-5').addEventListener('click', function (event) {
     document.getElementById('cancel-modal').style.display = 'none';
   });
+  byId('cancel-reason').addEventListener('change', syncCancelRefund);
   byId('auto-wire-6').addEventListener('click', function (event) {
     doReassign(1);
   });
@@ -361,8 +362,23 @@ document.addEventListener('click', function (e) {
     case 'open-part-modal':
       openPartModal(d.id);
       break;
-    case 'delete-part':
-      deletePart(d.id);
+    case 'deactivate-part':
+      setPartActive(d.id, false);
+      break;
+    case 'reactivate-part':
+      setPartActive(d.id, true);
+      break;
+    case 'part-history':
+      openPartHistory(d.id);
+      break;
+    case 'close-part-history':
+      document.getElementById('invh-modal')?.remove();
+      break;
+    case 'part-restock':
+      partStockMove(d.id, 'restock', 1);
+      break;
+    case 'part-adjust':
+      partStockMove(d.id, 'adjust', Number(d.sign));
       break;
     case 'close-part-modal':
       document.getElementById('part-modal')?.remove();
@@ -518,6 +534,7 @@ const titles = {
   zones: 'Zone Manager',
   claims: 'Claims',
   photos: 'Photos',
+  reviews: 'Reviews',
   orphans: 'Orphan Payments',
   expenses: 'Expenses',
   settings: 'Settings',
@@ -527,6 +544,8 @@ const titles = {
   calendar: 'Calendar',
   memberships: 'Memberships',
   services: 'Services & Prices',
+  'shop-orders': 'Shop Orders',
+  'shop-products': 'Shop Products',
 };
 const subs = {
   dashboard: 'Live operations · Sydney',
@@ -540,12 +559,15 @@ const subs = {
   zones: 'Assign suburbs to each van',
   claims: 'Warranty claims from clients - review evidence and resolve',
   photos: 'Every job photo - by job or all together, and the ones on the website',
+  reviews: 'Written on drbikesydney.com.au/reviews - live at once; hide spam or abuse, never a genuine bad one',
   orphans: 'Money Stripe took with no booking behind it - read-only, refunds stay in Stripe',
   expenses: 'What the business actually spent - this is what the P&L subtracts',
   settings: 'System settings',
   memberships: 'Active plans · Stripe subscriptions',
   inventory: 'Stock, internal cost and client price per part',
   services: 'One catalog for the whole site - edit a price here and it updates everywhere',
+  'shop-orders': 'LEBYCLE parts orders - order them, ship them, refund them',
+  'shop-products': 'The parts catalogue - prices, your cost and margin, stock, photos',
 };
 
 function go(page, btn) {
@@ -560,6 +582,7 @@ function go(page, btn) {
   if (page === 'zones') loadVanZones();
   if (page === 'claims') loadClaims();
   if (page === 'photos') loadPhotos();
+  if (page === 'reviews') loadSiteReviews();
   if (page === 'expenses') loadExpenses();
   if (page === 'finance') {
     const now = new Date();
@@ -592,6 +615,8 @@ function go(page, btn) {
     loadNewsletter();
   }
   if (page === 'memberships') loadMemberships();
+  if (page === 'shop-orders') loadShopOrders();
+  if (page === 'shop-products') loadShopProducts();
 
   // Update mobile bottom nav active state
   ['dashboard', 'bookings', 'clients', 'finance'].forEach((p) => {
@@ -1227,6 +1252,46 @@ function finRevenueDate(j) {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 }
 
+// A Stripe/shop timestamp as the local calendar day, the same way
+// finRevenueDate() dates a job - so a payment lands on the same bar of the
+// chart and the same row date as a job paid at that moment.
+function finLocalDate(iso) {
+  const t = new Date(iso);
+  if (!Number.isFinite(t.getTime())) return '';
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+}
+
+// Every sale of the period as one list, oldest first: jobs (what each client
+// paid), membership payments and shop orders. The transactions table and the
+// CSV both read it, so they cannot disagree with each other or with Revenue.
+function finLedger(jobs, membershipItems, shopItems) {
+  const rows = [
+    ...jobs.map((j) => ({
+      date: finRevenueDate(j),
+      client:
+        j.client_name || j.profiles?.full_name || j.profiles?.email?.split('@')[0] || 'Client',
+      what: j.service_name || 'Service',
+      amount: anBookingRevenue(j),
+      kind: 'job',
+    })),
+    ...membershipItems.map((i) => ({
+      date: finLocalDate(i.date),
+      client: i.name || (i.email || '').split('@')[0] || 'Member',
+      what: 'Membership - ' + i.description,
+      amount: i.amount,
+      kind: 'membership',
+    })),
+    ...shopItems.map((i) => ({
+      date: finLocalDate(i.date),
+      client: i.name || (i.email || '').split('@')[0] || 'Customer',
+      what: i.description,
+      amount: i.amount,
+      kind: 'shop',
+    })),
+  ];
+  return rows.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 // Everything money-shaped on this screen goes blank, and the P&L says why.
 // Leaving the zeros on screen was the actual bug: a permissions error, a dead
 // session or a dropped connection all rendered as a month with no work.
@@ -1268,6 +1333,14 @@ async function loadFinance() {
   // compares against a timestamp and therefore needs real instants.
   const { dateFrom, dateTo, rangeStart, rangeEndExclusive } = finRange(view, month, year);
 
+  // Memberships (from Stripe) and shop sales for the same period, read while
+  // the jobs load. Both are sales and both belong in Revenue and the BAS - see
+  // handleAdminFinanceIncome in api/auth.js.
+  const incomeP = photosApi('admin-finance-income', {
+    from: rangeStart.toISOString(),
+    to: rangeEndExclusive.toISOString(),
+  }).catch((e) => ({ error: e.message }));
+
   // The money is dated by when the job was FINISHED, not by when it was
   // booked in. Until 2026-08-16 this screen filtered on scheduled_date while
   // Analytics filtered on completed_at, so a job scheduled 31-Jul and finished
@@ -1284,12 +1357,24 @@ async function loadFinance() {
   // created_at, exactly like anCompletedInRange() does, so the two screens
   // agree on those too instead of one of them silently dropping them.
   const completedWindow = `and(completed_at.gte.${rangeStart.toISOString()},completed_at.lt.${rangeEndExclusive.toISOString()}),and(completed_at.is.null,created_at.gte.${rangeStart.toISOString()},created_at.lt.${rangeEndExclusive.toISOString()})`;
-  const { data: bookings, error: bookingsError } = await sb
-    .from('bookings')
-    .select('*,profiles(full_name,email)')
-    .eq('status', 'completed')
-    .or(completedWindow)
-    .order('completed_at', { ascending: true });
+  const finQuery = (cols) =>
+    sb
+      .from('bookings')
+      .select(cols)
+      .eq('status', 'completed')
+      .or(completedWindow)
+      .order('completed_at', { ascending: true });
+  // booking_costs holds each job's parts cost where only the admin can read it
+  // (25-oct-2026). Until its migration runs the embed fails, and the read goes
+  // on without it - the old column is still in '*'.
+  let { data: bookings, error: bookingsError } = _bookingCostsMissing
+    ? await finQuery('*,profiles(full_name,email)')
+    : await finQuery('*,profiles(full_name,email),booking_costs(parts_cost)');
+  if (bookingsError && !_bookingCostsMissing) {
+    _bookingCostsMissing = true;
+    ({ data: bookings, error: bookingsError } = await finQuery('*,profiles(full_name,email)'));
+  }
+  bookings = withPrivateCost(bookings);
 
   // A failed query used to render exactly like a month with no work: $0
   // revenue, 0 jobs, an empty P&L and a BAS of zero. Nothing on the screen
@@ -1301,7 +1386,17 @@ async function loadFinance() {
   }
 
   const jobs = bookings || [];
-  const revenue = anRevenueOf(jobs);
+  const jobsRevenue = anRevenueOf(jobs);
+  const income = await incomeP;
+  const memberships = income.memberships?.available ? income.memberships : { total: 0, items: [] };
+  const shopSales = income.shop?.available ? income.shop : { total: 0, items: [] };
+  // What could not be read, said on screen rather than silently left out.
+  const incomeGaps = income.error
+    ? [`Memberships and shop sales could not be read: ${income.error}`]
+    : [income.memberships, income.shop]
+        .filter((x) => x && x.available === false)
+        .map((x) => x.reason);
+  const revenue = jobsRevenue + memberships.total + shopSales.total;
 
   // Visit & diagnosis fees already charged on jobs that have not happened yet.
   // Deliberately NOT added to revenue: it is not earned until the mechanic
@@ -1326,7 +1421,7 @@ async function loadFinance() {
   const grossProfit = netRevenue - varCosts;
   const netProfit = grossProfit - fixedTotal;
   const margin = netRevenue > 0 ? Math.round((netProfit / netRevenue) * 100) : 0;
-  const avgJob = jobCount > 0 ? Math.round(revenue / jobCount) : 0;
+  const avgJob = jobCount > 0 ? Math.round(jobsRevenue / jobCount) : 0;
 
   // KPIs
   document.getElementById('fk-revenue').textContent = '$' + revenue.toLocaleString('en-AU');
@@ -1351,7 +1446,9 @@ async function loadFinance() {
     jobCount +
     ' job' +
     (jobCount !== 1 ? 's' : '') +
-    (calloutGaps ? ` · ${calloutGaps} with no visit & diagnosis fee recorded` : '');
+    (calloutGaps ? ` · ${calloutGaps} with no visit & diagnosis fee recorded` : '') +
+    (memberships.total ? ` · ${anMoney(memberships.total)} memberships` : '') +
+    (shopSales.total ? ` · ${anMoney(shopSales.total)} shop` : '');
   document.getElementById('fk-gst').textContent = '$' + gst.toLocaleString('en-AU');
   document.getElementById('fk-net').textContent = '$' + netRevenue.toLocaleString('en-AU');
   document.getElementById('fk-avg').textContent = 'avg ' + anMoney(avgJob) + ' / job';
@@ -1363,6 +1460,15 @@ async function loadFinance() {
   // P&L rows
   const plRows = [
     { label: 'Revenue (incl. GST)', val: revenue, bold: true, color: 'var(--green)' },
+    ...(memberships.total || shopSales.total
+      ? [
+          { label: 'Jobs', val: jobsRevenue, detail: true },
+          ...(memberships.total
+            ? [{ label: 'Memberships', val: memberships.total, detail: true }]
+            : []),
+          ...(shopSales.total ? [{ label: 'Shop sales', val: shopSales.total, detail: true }] : []),
+        ]
+      : []),
     { label: 'GST collected (1/11)', val: -gst, neg: true },
     { label: 'Net revenue (ex GST)', val: netRevenue, bold: true, sub: true },
     { label: 'Variable costs (parts)', val: -varCosts, neg: true },
@@ -1391,13 +1497,18 @@ async function loadFinance() {
     : exp.total === 0
       ? '<div class="pl-row" style="color:var(--mgray);font-size:13px;line-height:1.5;display:block">No expenses loaded for this period. Add them on the Expenses screen - until then this is revenue, not profit.</div>'
       : '';
+  // Never let an unread income source look like a period without it.
+  const incomeNote = incomeGaps.length
+    ? `<div class="pl-row" style="color:var(--red-text);font-size:13px;line-height:1.5;display:block">Revenue is missing part of the income: ${incomeGaps.map(esc).join('; ')}</div>`
+    : '';
   document.getElementById('fin-pl-rows').innerHTML =
+    incomeNote +
     expNote +
     plRows
       .map(
         (r) => `
     <div class="pl-row${r.sub ? ' subtotal' : ''}${r.total ? ' total' : ''}">
-      <span class="pl-label${r.bold ? ' dark' : ''}">${esc(r.label)}</span>
+      <span class="pl-label${r.bold ? ' dark' : ''}"${r.detail ? ' style="padding-left:14px"' : ''}>${esc(r.label)}</span>
       <span style="font-weight:${r.bold ? '700' : '500'};color:${r.color || (r.neg ? 'var(--red)' : 'var(--navy)')}">
         ${r.val >= 0 ? '$' : '–$'}${Math.abs(r.val).toLocaleString('en-AU')}
       </span>
@@ -1415,6 +1526,10 @@ async function loadFinance() {
     if (!d) return;
     dailyMap[d] = (dailyMap[d] || 0) + anBookingRevenue(j);
   });
+  for (const i of [...memberships.items, ...shopSales.items]) {
+    const d = finLocalDate(i.date);
+    if (d) dailyMap[d] = (dailyMap[d] || 0) + i.amount;
+  }
   const days = Object.keys(dailyMap).sort();
   const maxVal = Math.max(...Object.values(dailyMap), 1);
   document.getElementById('fin-chart-sub').textContent = periodStr + ' · ' + jobCount + ' jobs';
@@ -1439,20 +1554,25 @@ async function loadFinance() {
   document.getElementById('bas-net').textContent = '$' + gst.toLocaleString('en-AU');
 
   // Transactions table
-  document.getElementById('fin-tx-sub').textContent = jobCount + ' completed jobs · ' + periodStr;
-  document.getElementById('fin-tx-body').innerHTML = jobs.length
-    ? jobs
-        .map((j) => {
-          const price = anBookingRevenue(j);
-          const jGst = Math.round(price / 11);
-          const jNet = price - jGst;
-          const name =
-            j.client_name || j.profiles?.full_name || j.profiles?.email?.split('@')[0] || 'Client';
+  const ledger = finLedger(jobs, memberships.items, shopSales.items);
+  const extraCount = memberships.items.length + shopSales.items.length;
+  document.getElementById('fin-tx-sub').textContent =
+    jobCount +
+    ' completed jobs' +
+    (memberships.items.length ? ` · ${memberships.items.length} membership payments` : '') +
+    (shopSales.items.length ? ` · ${shopSales.items.length} shop orders` : '') +
+    ' · ' +
+    periodStr;
+  document.getElementById('fin-tx-body').innerHTML = ledger.length
+    ? ledger
+        .map((t) => {
+          const jGst = Math.round(t.amount / 11);
+          const jNet = t.amount - jGst;
           return `<tr>
-      <td data-label="Date">${esc(finRevenueDate(j))}</td>
-      <td data-label="Client">${esc(name)}</td>
-      <td data-label="Service">${esc(j.service_name || 'Service')}</td>
-      <td data-label="Amount" style="font-weight:600">$${price.toLocaleString('en-AU')}</td>
+      <td data-label="Date">${esc(t.date)}</td>
+      <td data-label="Client">${esc(t.client)}</td>
+      <td data-label="Service">${esc(t.what)}</td>
+      <td data-label="Amount" style="font-weight:600">$${t.amount.toLocaleString('en-AU')}</td>
       <td data-label="GST" style="color:var(--orange)">${anMoney(jGst)}</td>
       <td data-label="Net">${anMoney(jNet)}</td>
       <td data-label="Status"><span style="background:var(--green-lt);color:var(--green-ink);border-radius:12px;padding:2px 8px;font-size:11px;font-weight:600">Paid</span></td>
@@ -1460,6 +1580,9 @@ async function loadFinance() {
         })
         .join('')
     : '<tr><td colspan="7"><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 24px;gap:10px"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--border)" stroke-width="1.5"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg><div style="font-size:15px;font-weight:600;color:var(--mgray)">No transactions yet</div><div style="font-size:13px;color:var(--mgray);opacity:0.7">Completed jobs will appear here</div></div></td></tr>';
+
+  const partsSold = finPartsSold(jobs);
+  renderFinanceParts(partsSold, periodStr);
 
   // Store for export
   window._finData = {
@@ -1482,10 +1605,98 @@ async function loadFinance() {
     // it had checked. See exportBAS().
     expenses: exp,
     expensesAvailable: _expenses.available !== false,
+    partsSold,
+    jobsRevenue,
+    memberships,
+    shopSales,
+    incomeGaps,
+    ledger,
     periodStr,
     dateFrom,
     dateTo,
   };
+}
+
+// Parts fitted on the period's completed jobs, from each job's own snapshot:
+// what the client was charged (parts_charged.items, at the price the mechanic
+// showed on the phone) against what those parts cost (parts_cost_actual,
+// priced from parts_inventory at completion). A job that charged parts but
+// has no cost recorded cannot have a margin - it is counted apart, never as a
+// $0 cost, which would read as pure profit.
+function finPartsSold(jobs) {
+  const out = { charged: 0, cost: 0, units: 0, jobs: 0, uncosted: 0, uncostedCharged: 0 };
+  for (const b of jobs) {
+    const items = Array.isArray(b.parts_charged?.items) ? b.parts_charged.items : [];
+    let charged = 0;
+    let units = 0;
+    for (const p of items) {
+      const qty = Number(p?.qty) || 0;
+      if (qty <= 0) continue;
+      units += qty;
+      charged += Number(p?.total) || qty * (Number(p?.unit_price) || 0);
+    }
+    const hasCost = b.parts_cost_actual !== null && b.parts_cost_actual !== undefined;
+    const cost = hasCost ? Number(b.parts_cost_actual) || 0 : 0;
+    if (!units && !cost) continue;
+    out.jobs++;
+    out.units += units;
+    if (hasCost) {
+      out.charged += charged;
+      out.cost += cost;
+    } else {
+      out.uncosted++;
+      out.uncostedCharged += charged;
+    }
+  }
+  out.margin = out.charged - out.cost;
+  out.totalCharged = out.charged + out.uncostedCharged;
+  return out;
+}
+
+// Finance > Parts & stock. The sold half comes from the jobs already loaded;
+// the shelf half is read now, and if that read fails only that half says so.
+// Stock is not a cost of the period: a part becomes a cost when it is fitted.
+async function renderFinanceParts(s, periodStr) {
+  const soldBox = document.getElementById('fin-parts-sold');
+  const stockBox = document.getElementById('fin-parts-stock');
+  if (!soldBox || !stockBox) return;
+  const sub = document.getElementById('fin-parts-sub');
+  if (sub) sub.textContent = `${periodStr} · fitted on completed jobs, and on the shelf today`;
+  const signed = (n) => (n < 0 ? '–' : '') + anMoney(Math.abs(n));
+  const row = (label, val, strong) => `<div class="pl-row${strong ? ' subtotal' : ''}">
+      <span class="pl-label${strong ? ' dark' : ''}">${esc(label)}</span>
+      <span style="font-weight:${strong ? 700 : 500};color:var(--navy);font-variant-numeric:tabular-nums">${val}</span>
+    </div>`;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  if (!s.jobs) {
+    soldBox.innerHTML = `<div class="fin-parts-h"><b>Sold in jobs</b><span>Nothing in this period</span></div>
+      <div class="fin-parts-note">No parts were fitted on the jobs completed in this period.</div>`;
+  } else {
+    const pct = s.charged > 0 ? Math.round((s.margin / s.charged) * 100) : null;
+    soldBox.innerHTML = `<div class="fin-parts-h"><b>Sold in jobs</b><span>${plural(s.units, 'part')} in ${plural(s.jobs, 'job')}</span></div>
+      ${row('Charged to clients', anMoney(s.charged))}
+      ${row('What those parts cost', signed(-s.cost))}
+      ${row('Margin on parts', signed(s.margin) + (pct === null ? '' : ` · ${pct}%`), true)}
+      ${s.uncosted ? `<div class="fin-parts-note">Plus ${anMoney(s.uncostedCharged)} charged on ${plural(s.uncosted, 'job')} with no parts cost recorded - left out of the margin.</div>` : ''}
+      ${s.totalCharged > 0 ? `<div class="fin-parts-note">The ${anMoney(s.totalCharged)} of parts is included in Revenue, the P&amp;L and the BAS above.</div>` : ''}`;
+  }
+
+  stockBox.innerHTML = `<div class="fin-parts-h"><b>On the shelf now</b><span>Loading...</span></div>`;
+  let parts;
+  try {
+    parts = await photosApi('admin-inventory-list');
+  } catch (e) {
+    stockBox.innerHTML = `<div class="fin-parts-h"><b>On the shelf now</b></div>
+      <div class="fin-parts-note warn">Could not read the stock: ${esc(e.message)}</div>`;
+    return;
+  }
+  const v = invStockValuation(parts || []);
+  stockBox.innerHTML = `<div class="fin-parts-h"><b>On the shelf now</b><span>${plural(v.units, 'unit')} across ${plural((parts || []).length, 'part')}</span></div>
+    ${row('At cost - what you own', anMoney(v.cost))}
+    ${row('At client price', anMoney(v.sell))}
+    ${row('Margin still to make', anMoney(v.margin), true)}
+    <div class="fin-parts-note">Buying stock is not a cost of the period: a part becomes a cost when it is fitted on a job.</div>`;
 }
 
 // One cell of a CSV, quoted and disarmed.
@@ -1509,27 +1720,34 @@ function exportFinanceCSV() {
   if (!d) return;
   const rows = [
     ['Date', 'Client', 'Service', 'Amount (incl GST)', 'GST', 'Net Amount', 'Status'],
-    ...d.jobs.map((j) => {
-      const price = anBookingRevenue(j);
-      const gst = Math.round(price / 11);
-      return [
-        finRevenueDate(j),
-        j.profiles?.full_name || j.profiles?.email || '',
-        j.service_name || '',
-        price,
-        gst,
-        price - gst,
-        'Completed',
-      ];
+    ...d.ledger.map((t) => {
+      const gst = Math.round(t.amount / 11);
+      return [t.date, t.client, t.what, t.amount, gst, t.amount - gst, 'Paid'];
     }),
     [],
     ['SUMMARY', '', '', '', '', '', ''],
     ['Period', d.periodStr, '', '', '', '', ''],
     ['Total Revenue (incl GST)', d.revenue, '', '', '', '', ''],
+    ['  Jobs', d.jobsRevenue, '', '', '', '', ''],
+    ['  Memberships', d.memberships.total, '', '', '', '', ''],
+    ['  Shop sales', d.shopSales.total, '', '', '', '', ''],
+    ...d.incomeGaps.map((g) => ['WARNING - not in revenue', g, '', '', '', '', '']),
     ['GST Collected', d.gst, '', '', '', '', ''],
     ['Net Revenue', d.netRevenue, '', '', '', '', ''],
     ['Net Profit', d.netProfit, '', '', '', '', ''],
     ['Margin', d.margin + '%', '', '', '', '', ''],
+    // Already inside the revenue above - a breakdown, not an addition.
+    [
+      'Parts charged to clients (included in revenue)',
+      d.partsSold.totalCharged,
+      '',
+      '',
+      '',
+      '',
+      '',
+    ],
+    ['Parts cost (jobs with a recorded cost)', d.partsSold.cost, '', '', '', '', ''],
+    ['Parts margin (jobs with a recorded cost)', d.partsSold.margin, '', '', '', '', ''],
   ];
   const csv = rows.map(csvRow).join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
@@ -1612,9 +1830,16 @@ Give the figures below to your tax agent and let them fill those three boxes.
 ${basExpensesBlock(d)}
 
 SALES DETAIL
-Jobs completed: ${d.jobCount}
+Jobs completed: ${d.jobCount} - ${anMoney(d.jobsRevenue)}
 Average job value: ${anMoney(d.avgJob)}
-Basis: service_price + callout_fee, as recorded on each completed booking.
+Membership payments: ${d.memberships.items.length} - ${anMoney(d.memberships.total)}
+Shop orders: ${d.shopSales.items.length} - ${anMoney(d.shopSales.total)}
+Basis: what each client actually paid. Jobs = the visit & diagnosis fee taken at
+booking plus the completion charge (service less any discount code or credit,
+plus parts); tips are not sales and are left out. Memberships = subscription
+payments as Stripe recorded them, on the day they were paid. Shop = live orders
+paid in the period, refunded ones excluded.
+${d.incomeGaps.length ? `WARNING: G1 above is UNDERSTATED - ${d.incomeGaps.join('; ')}.` : ''}
 ${
   d.calloutGaps
     ? `WARNING: ${d.calloutGaps} of those ${d.jobCount} bookings have no visit & diagnosis fee
@@ -1717,7 +1942,7 @@ function exportFinancePDF() {
     </div>
 
     <div class="kpis">
-      <div class="kpi"><div class="kpi-label">Revenue (incl GST)</div><div class="kpi-val">$${d.revenue.toLocaleString('en-AU')}</div><div class="kpi-sub">${(d.jobs || []).length} completed jobs</div></div>
+      <div class="kpi"><div class="kpi-label">Revenue (incl GST)</div><div class="kpi-val">$${d.revenue.toLocaleString('en-AU')}</div><div class="kpi-sub">${(d.jobs || []).length} completed jobs${d.memberships.total ? ` · ${anMoney(d.memberships.total)} memberships` : ''}${d.shopSales.total ? ` · ${anMoney(d.shopSales.total)} shop` : ''}</div></div>
       <div class="kpi green"><div class="kpi-label">Net Revenue</div><div class="kpi-val">$${d.netRevenue.toLocaleString('en-AU')}</div><div class="kpi-sub">excl. GST</div></div>
       <div class="kpi orange"><div class="kpi-label">GST Collected</div><div class="kpi-val">$${d.gst.toLocaleString('en-AU')}</div><div class="kpi-sub">payable to ATO</div></div>
       <div class="kpi"><div class="kpi-label">Est. Net Profit</div><div class="kpi-val">$${d.netProfit.toLocaleString('en-AU')}</div><div class="kpi-sub">after expenses</div></div>
@@ -1751,8 +1976,9 @@ function exportFinancePDF() {
         <table style="margin:0">
           <tbody>
             <tr><td>Total bookings</td><td class="bold" style="text-align:right">${(d.jobs || []).length}</td></tr>
-            <tr><td>Avg order value</td><td class="bold" style="text-align:right">$${(d.jobs || []).length ? Math.round(d.revenue / (d.jobs || []).length) : 0}</td></tr>
+            <tr><td>Avg order value</td><td class="bold" style="text-align:right">$${d.avgJob}</td></tr>
             <tr><td>Revenue (incl GST)</td><td class="blue" style="text-align:right">$${d.revenue.toLocaleString('en-AU')}</td></tr>
+            ${d.memberships.total || d.shopSales.total ? `<tr><td style="padding-left:14px">Jobs</td><td style="text-align:right">${anMoney(d.jobsRevenue)}</td></tr>${d.memberships.total ? `<tr><td style="padding-left:14px">Memberships</td><td style="text-align:right">${anMoney(d.memberships.total)}</td></tr>` : ''}${d.shopSales.total ? `<tr><td style="padding-left:14px">Shop sales</td><td style="text-align:right">${anMoney(d.shopSales.total)}</td></tr>` : ''}` : ''}
             <tr><td>GST (10%)</td><td class="bold" style="text-align:right">$${d.gst.toLocaleString('en-AU')}</td></tr>
             <tr><td>Net revenue</td><td class="bold" style="text-align:right">$${d.netRevenue.toLocaleString('en-AU')}</td></tr>
             <tr><td>Est. expenses</td><td class="bold" style="text-align:right">$${(d.netRevenue - d.netProfit).toLocaleString('en-AU')}</td></tr>
@@ -2013,21 +2239,30 @@ async function unblockSelected() {
   // van_number filter entirely, so choosing "All vans" deleted every van's
   // blocks (0, 1 AND 2) for that date/slot instead of just the "all vans"
   // ones. Found by Diego in production, 2026-08-23.
-  const { error } = await sb
+  //
+  // .select() returns the rows actually deleted. A delete that matches nothing
+  // is not an error, so without it a wrong van (the select defaults to Van 1)
+  // still said "unblocked" while the block stayed - Diego, 2026-11-01.
+  const { data: removed, error } = await sb
     .from('availability')
     .delete()
     .eq('date', date)
     .eq('available', false)
     .eq('van_number', van)
-    .in('time_slot', slots);
+    .in('time_slot', slots)
+    .select('time_slot');
   if (error) {
     showToast('Error: ' + error.message);
+    return;
+  }
+  if (!removed?.length) {
+    showToast('Nothing unblocked - no block for that van and time. Check the Van field.');
     return;
   }
 
   document.getElementById('block-modal').remove();
   showToast(
-    `✅ ${slots.length} slot${slots.length > 1 ? 's' : ''} unblocked for ${new Date(date + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}`
+    `✅ ${removed.length} slot${removed.length > 1 ? 's' : ''} unblocked for ${new Date(date + 'T00:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })}`
   );
   loadCalendar();
 }
@@ -2043,14 +2278,19 @@ async function unblockDate() {
   // Same column as saveBlocks writes. This filtered on `blocked` too, so
   // Unblock could not have worked even if Block had. `van` is always 0/1/2
   // (see unblockSelected() above for why `if (van)` was wrong to skip 0).
-  const { error } = await sb
+  const { data: removed, error } = await sb
     .from('availability')
     .delete()
     .eq('date', date)
     .eq('available', false)
-    .eq('van_number', van);
+    .eq('van_number', van)
+    .select('time_slot');
   if (error) {
     showToast('Error: ' + error.message);
+    return;
+  }
+  if (!removed?.length) {
+    showToast('Nothing unblocked - no block for that van on this date. Check the Van field.');
     return;
   }
 
@@ -2202,9 +2442,82 @@ function showToast(msg) {
 
 // ── DASHBOARD ─────────────────────────────────────────────────────────────────
 // ── DISCOUNT CODES ────────────────────────────────────────────────────────────
-async function loadCoupons() {
+// Gift cards that Stripe charged and that were never issued. Until 25-oct-2026
+// that was every gift card sold (api/_gift-cards.js explains the two faults),
+// and a purchase Stripe was told had succeeded is never sent to the webhook
+// again - so each one is listed here, with a button that issues and emails it
+// now. Shown only when there is something to do, or something went wrong.
+async function loadGiftCardsPending() {
+  const box = document.getElementById('giftcards-pending');
+  if (!box) return;
+  let d;
+  try {
+    d = await photosApi('admin-gift-cards-check');
+  } catch (e) {
+    box.innerHTML = `<div style="font-size:13px;color:var(--red-text)">Gift cards could not be checked: ${esc(e.message)}</div>`;
+    return;
+  }
+  if (!d.missing?.length) {
+    box.innerHTML = d.paid
+      ? `<div style="font-size:12px;color:var(--mgray)">Gift cards: all ${d.paid} paid card${d.paid === 1 ? ' was' : 's were'} issued.</div>`
+      : '';
+    return;
+  }
+  const n = d.missing.length;
+  box.innerHTML = `<div class="card" style="border-left:4px solid var(--amber);padding:16px 18px">
+    <div style="font-size:15px;font-weight:700;color:var(--navy)">${n} gift card${n === 1 ? '' : 's'} paid for and never sent</div>
+    <div style="font-size:12px;color:var(--mgray);margin-top:4px;line-height:1.5">Bought on the site and charged by Stripe, but the code was never created, so the person got nothing. Issue each one: the code is created and emailed to the recipient now.</div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+      ${d.missing
+        .map(
+          (
+            g
+          ) => `<div id="gc-${esc(g.session_id)}" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--border);border-radius:10px">
+        <div style="min-width:0">
+          <div style="font-size:14px;font-weight:700;color:var(--navy)">${anMoney(g.amount)} for ${esc(g.recipient_name || g.recipient_email)}</div>
+          <div style="font-size:12px;color:var(--mgray);margin-top:2px">${esc(g.recipient_email)} · bought ${esc(new Date(g.created).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }))}${g.purchaser_email ? ' by ' + esc(g.purchaser_email) : ''}</div>
+        </div>
+        <button type="button" data-action="issue-gift-card" data-session="${esc(g.session_id)}" style="min-height:44px;padding:0 16px;background:var(--blue);color:var(--white);border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--sans)">Issue &amp; email</button>
+      </div>`
+        )
+        .join('')}
+    </div>
+  </div>`;
+  box
+    .querySelectorAll('[data-action="issue-gift-card"]')
+    .forEach((btn) => btn.addEventListener('click', () => issueGiftCardNow(btn)));
+}
+
+async function issueGiftCardNow(btn) {
+  const row = document.getElementById('gc-' + btn.dataset.session);
+  btn.disabled = true;
+  btn.style.opacity = '0.5';
+  btn.textContent = 'Issuing...';
+  try {
+    const r = await photosApi('admin-gift-cards-issue', { session_id: btn.dataset.session });
+    const note =
+      r.status === 'already'
+        ? `Already issued: ${esc(r.code)}`
+        : r.emailed
+          ? `Issued ${esc(r.code)} and emailed`
+          : `Issued ${esc(r.code)} - the email failed, send this code to the recipient yourself`;
+    btn.outerHTML = `<div style="font-size:13px;font-weight:700;color:${r.emailed || r.status === 'already' ? 'var(--green-text)' : 'var(--red-text)'}">${note}</div>`;
+    if (row) row.style.borderColor = 'var(--green)';
+    loadCoupons(true);
+  } catch (e) {
+    btn.disabled = false;
+    btn.style.opacity = '';
+    btn.textContent = 'Issue & email';
+    showToast('Could not issue it: ' + e.message);
+  }
+}
+
+// skipGiftCards: after issuing one, refresh the codes but keep the gift card
+// box as it is, so its "Issued GIFT-... and emailed" line stays on screen.
+async function loadCoupons(skipGiftCards = false) {
   const grid = document.getElementById('coupons-grid');
   if (!grid) return;
+  if (!skipGiftCards) loadGiftCardsPending();
   grid.innerHTML =
     '<div style="text-align:center;padding:48px;color:var(--mgray);grid-column:1/-1;font-size:13px">Loading...</div>';
 
@@ -3118,7 +3431,31 @@ async function confirmBookingAdmin(id) {
 function openCancel(id) {
   document.getElementById('cancel-booking-id').value = id;
   document.getElementById('cancel-notes').value = '';
+  document.getElementById('cancel-notify').checked = true;
+  // The refund box only for a visit fee charged through Stripe on a job that
+  // is not finished. A booking opened from a screen that did not load it
+  // shows no box, and the cancel refunds nothing - the old behaviour.
+  const b = allBookings.find((x) => x.id === id);
+  const fee = Number(b?.callout_fee) || 0;
+  document.getElementById('cancel-refund-row').style.display =
+    b?.stripe_payment_intent_id && !b.completed_at ? 'flex' : 'none';
+  document.getElementById('cancel-refund-label').textContent = fee
+    ? `Refund the $${fee} visit fee`
+    : 'Refund the visit fee';
+  syncCancelRefund();
   document.getElementById('cancel-modal').style.display = 'flex';
+}
+
+// Ticked by the same rule as the client's own cancel (terms.html section 6):
+// the fee goes back, unless the client is the one cancelling with less than
+// 24 hours to go. Re-applied when the reason changes; Diego can still untick.
+function syncCancelRefund() {
+  const id = document.getElementById('cancel-booking-id').value;
+  const b = allBookings.find((x) => x.id === id);
+  const reason = document.getElementById('cancel-reason').value;
+  const at = b ? new Date(`${b.scheduled_date}T${(b.scheduled_time || '00:00').slice(0, 5)}:00`) : null;
+  const late = at && !Number.isNaN(at.getTime()) && at.getTime() - Date.now() < 24 * 3600 * 1000;
+  document.getElementById('cancel-refund').checked = !(reason === 'Client request' && late);
 }
 
 async function confirmCancel() {
@@ -3126,15 +3463,32 @@ async function confirmCancel() {
   const reason = document.getElementById('cancel-reason').value;
   const notes = document.getElementById('cancel-notes').value;
   const fullReason = [reason, notes].filter(Boolean).join(' — ');
-  const { data: upd, error: cErr } = await sb
-    .from('bookings')
-    .update({ status: 'cancelled', cancellation_reason: fullReason })
-    .eq('id', id)
-    .select();
-  if (cErr || !upd || !upd.length) {
-    showToast(
-      'Could not cancel: ' + (cErr?.message || 'no permission / run add-cancellation-reason.sql')
-    );
+  // Server-side (api/auth.js handleAdminCancelBooking): cancelling a completed
+  // job there also puts the parts it used back in stock, which the old
+  // browser-side update never did.
+  let upd;
+  let partsBack = 0;
+  let emailed = null;
+  let refunded = null;
+  let refundAmount = 0;
+  try {
+    // reason_code picks the line the client reads; the notes stay internal.
+    const d = await photosApi('admin-cancel-booking', {
+      id,
+      reason: fullReason,
+      reason_code: reason,
+      notify_client: document.getElementById('cancel-notify').checked,
+      refund:
+        document.getElementById('cancel-refund-row').style.display !== 'none' &&
+        document.getElementById('cancel-refund').checked,
+    });
+    upd = [d.booking];
+    partsBack = Object.values(d.parts_returned || {}).reduce((s, q) => s + q, 0);
+    emailed = d.emailed ?? null;
+    refunded = d.refunded ?? null;
+    refundAmount = Number(d.refund_amount) || 0;
+  } catch (e) {
+    showToast('Could not cancel: ' + e.message);
     return;
   }
   const b = allBookings.find((x) => x.id === id);
@@ -3144,7 +3498,21 @@ async function confirmCancel() {
   }
   document.getElementById('cancel-modal').style.display = 'none';
   applyBookingFilters();
-  showToast('Booking cancelled');
+  showToast(
+    (partsBack
+      ? `Booking cancelled · ${partsBack} part${partsBack === 1 ? '' : 's'} back in stock`
+      : 'Booking cancelled') +
+      (refunded === true
+        ? ` · $${refundAmount} refunded`
+        : refunded === false
+          ? ' · refund FAILED - do it in Stripe'
+          : '') +
+      (emailed === true
+        ? ' · client emailed'
+        : emailed === false
+          ? ' · email to client FAILED'
+          : '')
+  );
 
   if (upd[0]?.google_event_id) {
     const { data: sess } = await sb.auth.getSession();
@@ -3218,7 +3586,12 @@ async function openAdminCreateBooking() {
   svcSelect.innerHTML = '<option value="">Loading...</option>';
   document.getElementById('admin-create-booking-modal').style.display = 'flex';
 
-  const { data: services, error } = await sb.from('services').select('id,name,price').order('name');
+  // Hidden services are not offered here either; Services & Prices still lists them.
+  const { data: services, error } = await sb
+    .from('services')
+    .select('id,name,price')
+    .not('active', 'is', false)
+    .order('name');
   if (error) {
     svcSelect.innerHTML = '<option value="">Could not load services</option>';
     return;
@@ -3331,7 +3704,13 @@ async function submitAdminReschedule() {
     if (!resp.ok) throw new Error(data.error || 'Could not reschedule');
     closeAdminReschedule();
     applyBookingFilters();
-    showToast('✅ Booking rescheduled');
+    // The server emails the client the new time; say whether it went, so a
+    // failed email is a phone call now instead of a confused client later.
+    showToast(
+      data.emailed
+        ? '✅ Booking rescheduled · client emailed'
+        : '✅ Booking rescheduled · client NOT emailed - let them know'
+    );
   } catch (e) {
     errEl.textContent = e.message;
     errEl.style.display = 'block';
@@ -3361,6 +3740,92 @@ const BKD_ST_CLASS = {
   cancelled: 'cancelled',
 };
 
+// The triage answers are labelled with the question the customer was asked
+// (labelFor) and read in the order sortAnswerIds sets, both from
+// js/triage-questions.js. That file is an ES module and this one is a classic
+// script, so it cannot `import` it - but it can import(). The detail waits for
+// the load (openBookingDetail), which is why it never draws an id where a
+// question belongs. If the load fails the error is logged and the detail still
+// opens, with the ids standing in for the questions and jsonb's own order.
+let triageLabelFor = (id) => id;
+let triageSortIds = (ids) => ids;
+const triageLabelsReady = import('./triage-questions.js')
+  .then((m) => {
+    // Guarded, not assigned straight: the module is imported with NO `?v=`,
+    // so sw.js can hand back a copy from before an export existed, and
+    // overwriting a fallback with `undefined` throws on the first call and
+    // takes the whole detail modal with it (docs/PENDIENTES.md 21.5, 21.9).
+    if (typeof m.labelFor === 'function') triageLabelFor = m.labelFor;
+    if (typeof m.sortAnswerIds === 'function') triageSortIds = m.sortAnswerIds;
+  })
+  .catch((e) =>
+    console.error('[admin] could not load the triage questions, showing ids:', e.message)
+  );
+
+// The photo the customer took while booking is stored as a REFERENCE, not a
+// URL (api/_job-photos.js, triagePhotoRef), so the detail asks the server to
+// sign it: the same endpoint and the same checks as the chat photos
+// (signAdminChatPhotos below), which already grant an admin every booking.
+// ONE reference, so no batching - this is not a copy of that loop of twenty.
+//
+// Null when the server refuses or signs nothing; the caller turns that into
+// words. A network failure is deliberately NOT caught here: openBookingDetail
+// owns the promise that the modal opens either way, and a second catch would
+// only hide the failure from the one place that has to survive it.
+//
+// Both awaits below are BOUNDED, and that is the point of them being here:
+// openBookingDetail waits for this before it opens the modal, and `try/catch`
+// covers "it threw", never "it never answered". Unbounded, a request that just
+// sits there - which is what Diego's VPN produces in Firefox - is a booking
+// whose detail never opens, for ever, with no message.
+async function signTriagePhoto(bookingId, ref) {
+  // The bound this repo already gives a network call a person is waiting on:
+  // `geocodeAddress`'s `timeoutMs` (api/_eta.js) and
+  // ADMIN_FACTOR_LOOKUP_TIMEOUT_MS (api/auth.js) are both 4000. Long enough
+  // for a healthy round trip, short enough that a sick one costs a pause and
+  // not the panel.
+  const TIMEOUT_MS = 4000;
+  // `AbortSignal.timeout` below releases the socket, but it cannot bound
+  // `sb.auth.getSession()` (it takes no signal) and it is not what decides
+  // here: the race is, because a promise that never settles at all would hang
+  // past any signal. A rejection lands in openBookingDetail's catch, which is
+  // the path that opens the detail with `Photo unavailable`.
+  const bounded = (promise, what) => {
+    let timer;
+    return Promise.race([
+      Promise.resolve(promise).finally(() => clearTimeout(timer)),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(what + ' timed out after ' + TIMEOUT_MS + 'ms')),
+          TIMEOUT_MS
+        );
+      }),
+    ]);
+  };
+  const {
+    data: { session },
+  } = await bounded(sb.auth.getSession(), 'reading the admin session');
+  const r = await bounded(
+    fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      body: JSON.stringify({
+        role: 'photo-sign',
+        booking_id: bookingId,
+        refs: [ref],
+        access_token: session?.access_token,
+      }),
+    }),
+    'signing the triage photo'
+  );
+  if (!r.ok) {
+    console.warn('[admin] could not sign the triage photo: HTTP ' + r.status);
+    return null;
+  }
+  return (await r.json())?.urls?.[0] || null;
+}
+
 // Calendar chips only ever loaded a date-range slice of bookings (this
 // month's, this week's), so a booking clicked from the calendar is not
 // reliably in `allBookings` (the Bookings-page cache). Look there first -
@@ -3380,7 +3845,26 @@ async function openBookingDetail(id) {
     }
     b = data;
   }
-  renderBookingDetail(b);
+  await triageLabelsReady;
+  // The signed URL expires in an hour, so the photo is signed here, on every
+  // open, and cached nowhere. Signing is the only step in this function that
+  // can fail, and the detail is how Diego confirms, cancels and reassigns a
+  // booking: it opens either way, with the answers and without the photo.
+  // `photo` stays null when there is no photo at all - which draws nothing -
+  // and becomes { url: null } when there is one that could not be signed,
+  // which is words. A photo never takes the modal down with it.
+  let photo = null;
+  if (b.triage_photo_ref) {
+    let url = null;
+    try {
+      url = await signTriagePhoto(b.id, b.triage_photo_ref);
+    } catch (e) {
+      console.error('[admin] could not sign the triage photo:', e.message);
+    }
+    photo = { url };
+  }
+  const durations = await serviceDurations();
+  renderBookingDetail(b, photo, durations.get(b.service_name));
   document.getElementById('booking-detail-modal').style.display = 'flex';
 }
 
@@ -3388,7 +3872,76 @@ function closeBookingDetail() {
   document.getElementById('booking-detail-modal').style.display = 'none';
 }
 
-function renderBookingDetail(b) {
+// The customer's answers to the booking triage, for the booking detail: short
+// questions asked while booking so the mechanic knows whether he has the right
+// part before he drives out. triage is { question_id: answer } as the server
+// stored it (sanitizeTriage in api/auth.js).
+//
+// MOST bookings have none: every one made before the triage existed, every one
+// made before scripts/add-triage-columns.sql was run (the column is then simply
+// absent, so b.triage is undefined), and every customer who skipped it all.
+// null, undefined, {} and a block of blank answers are one and the same thing
+// here - an empty state that says so - so a booking without a triage reads as
+// "nothing was asked" and never as a panel that failed to load.
+//
+// The server keeps the answers WITHOUT escaping (on purpose, like the rest of
+// the app): escaping is the job of whoever renders. Every answer and every
+// label goes through esc(), and an id the catalogue does not know is its own
+// label, so that is escaped too.
+function renderTriageBlock(triage, photo) {
+  const answers = new Map();
+  if (triage && typeof triage === 'object' && !Array.isArray(triage)) {
+    for (const [id, value] of Object.entries(triage)) {
+      const text = typeof value === 'number' ? String(value) : value;
+      if (typeof text === 'string' && text.trim() !== '') answers.set(id, text.trim());
+    }
+  }
+  // `photo` is already signed (openBookingDetail): null when the booking has
+  // no photo, { url } when it has one, with a null url when it could not be
+  // signed. Those are three different things on screen, not two. Nothing is
+  // drawn for a photo that does not exist - no empty frame, no "no photo", no
+  // gap - and one that failed to sign is words, like signAdminChatPhotos, and
+  // never an <img> with a src that 404s. The URL comes from the server, so it
+  // goes through esc() like any other datum.
+  const photoHtml = !photo
+    ? ''
+    : photo.url
+      ? `<figure class="triage-photo">
+          <a class="triage-photo-link" href="${esc(photo.url)}" target="_blank" rel="noopener"><img class="triage-photo-img" src="${esc(photo.url)}" alt="The photo the customer sent"></a>
+          <figcaption class="triage-photo-cap">Customer photo - click to open it full size</figcaption>
+        </figure>`
+      : '<div class="triage-photo-missing">Photo unavailable</div>';
+  if (!answers.size) {
+    // The questions are all optional, so a customer can answer none of them
+    // and send the photo - which is when the photo is worth most. That is not
+    // the empty state: the photo is the whole reason it was asked for.
+    if (photoHtml)
+      return `<section class="triage-block" aria-label="Triage">
+        <div class="triage-head">Triage</div>
+        <div class="triage-skipped">The customer skipped the questions and sent a photo instead.</div>
+        ${photoHtml}
+      </section>`;
+    return `<section class="triage-block triage-empty" aria-label="Triage">
+        <div class="triage-head">Triage</div>
+        <div class="triage-empty-title">No triage</div>
+        <div class="triage-empty-sub">The customer skipped the questions, or booked before they existed.</div>
+      </section>`;
+  }
+  return `<section class="triage-block" aria-label="Triage">
+      <div class="triage-head">Triage</div>
+      <dl class="triage-list">
+        ${triageSortIds([...answers.keys()])
+          .map(
+            (id) =>
+              `<div class="triage-item"><dt class="triage-q">${esc(triageLabelFor(id))}</dt><dd class="triage-a">${esc(answers.get(id))}</dd></div>`
+          )
+          .join('')}
+      </dl>
+      ${photoHtml}
+    </section>`;
+}
+
+function renderBookingDetail(b, photo, durationMax) {
   const name = b.client_name || b.profiles?.full_name || b.client_email?.split('@')[0] || 'Client';
   const st = b.status || 'pending';
   const isPending = st === 'pending';
@@ -3417,8 +3970,9 @@ function renderBookingDetail(b) {
 
   document.getElementById('bkd-body').innerHTML = `
     ${row('Service', esc(b.service_name || '—'))}
+    ${renderTriageBlock(b.triage, photo)}
     ${row('Date', date)}
-    ${row('Time', esc(b.scheduled_time || '—'))}
+    ${row('Time', esc(jobTimeRange(b.scheduled_time, durationMax) || '—'))}
     ${row('Address', esc(b.address || '—'))}
     ${row('Van', `<span style="display:inline-flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:${vanColor(b.van_number)};display:inline-block"></span>Van ${b.van_number || 1}</span>`)}
     ${row('Phone', b.client_phone ? `<a href="tel:${esc(b.client_phone)}" style="color:var(--blue-text);text-decoration:none">${esc(b.client_phone)}</a>` : '')}
@@ -3627,7 +4181,9 @@ async function loadMechStats(vanNum) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const { data } = await sb
     .from('bookings')
-    .select('service_price,callout_fee,client_rating,completed_at,scheduled_date,status')
+    .select(
+      'service_price,callout_fee,final_charge_amount,discount_applied,gift_applied,parts_charged,client_rating,completed_at,scheduled_date,status'
+    )
     .eq('van_number', vanNum)
     .eq('status', 'completed')
     .gte('scheduled_date', weekAgo);
@@ -4068,8 +4624,39 @@ function anCompletedInRange(all, from, to) {
 // surfaces fall back to `?? 20` for display, but inventing a fee on a metrics
 // screen is exactly the failure this screen is built to avoid. How many rows
 // are in that state is reported instead - see anCalloutGaps().
+//
+// Until 2026-10-25 it was service_price + callout_fee, which is not what the
+// client paid: parts sold on the job were in no revenue figure and no BAS, and
+// a discount code or referral credit (discount_applied) was counted as if the
+// client had paid it. Diego asked for parts in revenue; the discount is the
+// same correction - both are on the client's charge.
+//
+// Now: the visit fee taken at booking, plus the completion charge - service
+// minus discount_applied, plus parts, minus a completion discount. That charge
+// is final_charge_amount, exactly what the mechanic's phone charged (tip NOT
+// included: it is the mechanic's and never a taxable sale). A row without one
+// (not finished yet, or finished before the column existed) is worked out from
+// the same pieces the phone uses (api/_completion-notify.js
+// calcCompletionTotals). Self-contained on purpose: tests lift it from source.
+//
+// A gift card is the one discount that is not a discount: the client paid for
+// it when they bought the card, and the sale is this job. gift_applied (the
+// part of discount_applied that came off a GIFT- code) goes back in, so a job
+// paid with a gift card still counts in revenue and the BAS (25-oct-2026).
 function anBookingRevenue(b) {
-  return (Number(b.service_price) || 0) + (Number(b.callout_fee) || 0);
+  const callout = Number(b.callout_fee) || 0;
+  const gift = Number(b.gift_applied) || 0;
+  if (b.final_charge_amount !== null && b.final_charge_amount !== undefined) {
+    return callout + (Number(b.final_charge_amount) || 0) + gift;
+  }
+  const items = Array.isArray(b.parts_charged?.items) ? b.parts_charged.items : [];
+  const parts = items.reduce((s, p) => {
+    const qty = Number(p?.qty) || 0;
+    return qty > 0 ? s + (Number(p?.total) || qty * (Number(p?.unit_price) || 0)) : s;
+  }, 0);
+  const service = Math.max(0, (Number(b.service_price) || 0) - (Number(b.discount_applied) || 0));
+  const completionDiscount = Number(b.parts_charged?.discount_amount) || 0;
+  return callout + Math.max(0, service + parts - completionDiscount) + gift;
 }
 function anRevenueOf(rows) {
   return rows.reduce((s, b) => s + anBookingRevenue(b), 0);
@@ -4108,10 +4695,27 @@ function anError(detail) {
 // re-paying for a query that will keep failing until Diego runs the
 // migration - a real, repeated wasted request that review caught.
 let _partsCostColumnMissing = false;
+let _bookingCostsMissing = false;
+
+// Each job's parts cost lives in booking_costs since 25-oct-2026: the client can
+// read their own bookings row, and Diego does not want them ever to see what a
+// part cost him. Older jobs still carry it on bookings.parts_cost_actual.
+// Folded back into parts_cost_actual here so every reader (Finance's parts card,
+// the margins table) keeps reading one field. Mirrors jobPartsCost in api/auth.js.
+function withPrivateCost(rows) {
+  return (rows || []).map((b) => {
+    const c = Array.isArray(b.booking_costs) ? b.booking_costs[0] : b.booking_costs;
+    const cost =
+      c && c.parts_cost !== null && c.parts_cost !== undefined
+        ? Number(c.parts_cost)
+        : b.parts_cost_actual;
+    return { ...b, parts_cost_actual: cost === undefined ? null : cost };
+  });
+}
 
 async function fetchAnalyticsBookings() {
   const baseCols =
-    'id,client_id,client_name,client_email,service_name,service_price,callout_fee,suburb,address,status,scheduled_date,created_at,completed_at,mechanic_accepted_at,time_to_book_seconds,utm_source,utm_medium,utm_campaign,profiles(full_name,email)';
+    'id,client_id,client_name,client_email,service_name,service_price,callout_fee,final_charge_amount,discount_applied,gift_applied,parts_charged,suburb,address,status,scheduled_date,created_at,completed_at,mechanic_accepted_at,time_to_book_seconds,utm_source,utm_medium,utm_campaign,profiles(full_name,email)';
   const query = (cols) =>
     sb
       .from('bookings')
@@ -4119,12 +4723,18 @@ async function fetchAnalyticsBookings() {
       .order('created_at', { ascending: false })
       .limit(BOOKINGS_FETCH_CAP);
   if (_partsCostColumnMissing) return query(baseCols);
-  let res = await query(`${baseCols},parts_cost_actual`);
+  let res = _bookingCostsMissing
+    ? { error: true }
+    : await query(`${baseCols},parts_cost_actual,booking_costs(parts_cost)`);
+  if (res.error) {
+    _bookingCostsMissing = true;
+    res = await query(`${baseCols},parts_cost_actual`);
+  }
   if (res.error) {
     _partsCostColumnMissing = true;
     res = await query(baseCols);
   }
-  return res;
+  return res.error ? res : { ...res, data: withPrivateCost(res.data) };
 }
 
 async function loadAnalytics() {
@@ -4281,6 +4891,8 @@ function renderAnalytics() {
   renderSources(inRange, d);
   renderCheckoutCard();
   renderTrafficCard();
+  renderSearchCard();
+  renderVisitorsCard();
 
   // Lifetime by design - their subtitles say so.
   const plotted = renderHeatmap(all);
@@ -5412,6 +6024,159 @@ function renderTrafficCard() {
     </div>`;
 }
 
+// ── Google Search (Search Console, see api/_search-console.js) ───────────────
+// Every state the server can answer with has its own sentence, because each
+// one is a different thing for Diego to do - and none of them may look like
+// "Google showed you to nobody". Self-contained HTML builder so the tests can
+// lift it from source.
+function anSearchHtml(g) {
+  const steps = {
+    not_configured: [
+      'Google is not set up on the server',
+      'GOOGLE_CALENDAR_CLIENT_ID and GOOGLE_CALENDAR_CLIENT_SECRET are missing in Vercel.',
+    ],
+    not_connected: [
+      'Google is not connected',
+      'Settings > Google Calendar & Search Console > Connect Google.',
+    ],
+    reconnect: [
+      'Reconnect Google to allow Search Console',
+      'The saved connection does not include Search Console. Settings > Connect Google, and tick both permissions on the Google screen.',
+    ],
+    api_disabled: [
+      'The Search Console API is switched off in Google Cloud',
+      'Enable "Google Search Console API" in the Google Cloud project of the calendar connection, then reload this page.',
+    ],
+    permission: [
+      'This Google account cannot see drbikesydney.com.au in Search Console',
+      'Reconnect with the account that owns the site in Search Console, or add the connected account in Search Console > Settings > Users and permissions.',
+    ],
+  };
+  if (!g) return anError('No Search Console data in the response.');
+  if (g.code && g.code !== 'ok' && g.code !== 'error' && steps[g.code]) {
+    const [title, how] = steps[g.code];
+    return anState(
+      `<span class="an-state-icon">&#9679;</span><strong>${esc(title)}</strong>${esc(how)}` +
+        (g.error ? `<br><br><small>${esc(g.error)}</small>` : '')
+    );
+  }
+  if (g.error) return anError(g.error);
+
+  const tot = g.totals;
+  const tiles = [
+    ['Shown in Google', tot ? anCompact(tot.impressions) : null, 'times you appeared in results'],
+    ['Clicks', tot ? anCompact(tot.clicks) : null, 'visits that came from Google'],
+    [
+      'Click rate',
+      tot ? (tot.impressions ? (tot.ctr * 100).toFixed(1) + '%' : '—') : null,
+      'clicks out of times shown',
+    ],
+    [
+      'Avg position',
+      tot ? (tot.position === null ? '—' : tot.position.toFixed(1)) : null,
+      '1 = first result on the page',
+    ],
+  ];
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const list = (title, rows, fmt, emptyDetail) =>
+    `<div><div class="an-tile-label" style="margin-bottom:10px">${esc(title)}</div>` +
+    (rows === null || rows === undefined
+      ? anError('this query did not come back')
+      : rows.length
+        ? `<div class="an-bars">${anBarList(rows.map(fmt))}</div>`
+        : anEmpty('Nothing recorded', emptyDetail)) +
+    '</div>';
+  const failedNote = g.failed
+    ? `<div class="an-note" style="padding:0 0 14px;color:var(--an-crit)">Some queries failed and are shown as "could not load": ${esc(
+        Object.entries(g.failed)
+          .map(([k, v]) => `${k} (${v})`)
+          .join(' · ')
+      )}</div>`
+    : '';
+
+  return `<div class="an-body">
+      ${failedNote}
+      <div class="an-kpis" style="margin-bottom:20px">${tiles
+        .map(
+          ([l, v, n]) =>
+            `<div class="an-tile"><div class="an-tile-label">${esc(l)}</div>${
+              v === null
+                ? '<div class="an-tile-value is-empty">Could not load</div>'
+                : `<div class="an-tile-value" style="font-size:24px">${esc(v)}</div>`
+            }${v !== null ? `<div class="an-tile-note">${esc(n)}</div>` : ''}</div>`
+        )
+        .join('')}</div>
+      <div class="an-grid-2" style="gap:24px">
+        ${list(
+          'What people searched (times shown)',
+          g.queries,
+          (r) => ({
+            name: r.query || 'unknown',
+            value: r.impressions,
+            sub: `${plural(r.clicks, 'click')} · #${r.position === null ? '—' : r.position.toFixed(1)}`,
+          }),
+          'Google has not shown the site for any search in this range.'
+        )}
+        ${list(
+          'Pages shown in Google (times shown)',
+          g.pages,
+          (r) => ({ name: r.path || 'unknown', value: r.impressions, sub: plural(r.clicks, 'click') }),
+          'No page appeared in Google in this range.'
+        )}
+      </div>
+      <div class="an-note" style="padding:14px 0 0">Google hides rare searches for privacy, so the searches listed add up to less than the total shown above.</div>
+    </div>`;
+}
+
+function renderSearchCard() {
+  const el = document.getElementById('an-search');
+  const sub = document.getElementById('an-search-sub');
+  if (!el) return;
+  const s = _anServer;
+  if (!s) return void (el.innerHTML = anError('The analytics endpoint did not respond.'));
+  if (s.error) return void (el.innerHTML = anError(s.error));
+  const g = s.search;
+  if (sub)
+    sub.textContent =
+      g && g.code === 'ok'
+        ? `Search Console · last ${Number(g.days || 0).toLocaleString('en-AU')} days, to ${g.end}`
+        : 'What people searched before they found you — from Search Console';
+  el.innerHTML = anSearchHtml(g);
+}
+
+// ── Visitors (PostHog: sections, screen time, autocaptured clicks) ───────────
+// Reads the same server response as the Traffic card. When that card says
+// PostHog is not connected, this one says nothing of its own.
+function renderVisitorsCard() {
+  const el = document.getElementById('an-visitors');
+  const sub = document.getElementById('an-visitors-sub');
+  if (!el) return;
+  const t = _anServer && _anServer.traffic;
+  if (!t || !t.configured || t.error) {
+    if (sub) sub.textContent = 'Needs the Traffic card above to be connected';
+    el.innerHTML = anEmpty('Nothing to show yet', 'See the Traffic card above.');
+    return;
+  }
+  if (sub) sub.textContent = `PostHog · last ${Number(t.days || 0).toLocaleString('en-AU')} days`;
+
+  const block = (title, rows, fmt) =>
+    `<div><div class="an-tile-label" style="margin-bottom:10px">${esc(title)}</div>` +
+    (rows === null || rows === undefined
+      ? anError('this query did not come back')
+      : rows.length
+        ? `<div class="an-bars">${anBarList(rows.map(fmt))}</div>`
+        : anEmpty('Nothing recorded yet', 'Events start after the next deploy and a visitor who accepted cookies.')) +
+    '</div>';
+
+  el.innerHTML = `<div class="an-body">
+      <div class="an-grid-2" style="gap:24px">
+        ${block('Sections seen (visitors, avg seconds visible)', t.sections, (r) => ({ name: r.section, value: r.visitors, sub: `${r.avg_seconds}s` }))}
+        ${block('Time per screen (exits, avg seconds)', t.screens, (r) => ({ name: r.screen, value: r.exits, sub: `${r.avg_seconds}s` }))}
+        ${block('Clicks on elements', t.clicks, (r) => ({ name: r.label, value: r.clicks }))}
+      </div>
+    </div>`;
+}
+
 // ── Wiring: range filter, refresh, table toggles, chart tooltip ─────────────
 // Delegated from #page-analytics and registered once, so re-rendering a card
 // never leaves a listener behind. No inline handlers anywhere.
@@ -5438,6 +6203,8 @@ function wireAnalytics() {
         _anServer = s;
         renderCheckoutCard();
         renderTrafficCard();
+        renderSearchCard();
+        renderVisitorsCard();
       });
       return;
     }
@@ -5459,6 +6226,7 @@ function wireAnalytics() {
       // (network blip, not necessarily the migration) shouldn't need a hard
       // page reload to ever recover in the same session (review finding).
       _partsCostColumnMissing = false;
+      _bookingCostsMissing = false;
       loadAnalytics();
     }
   });
@@ -6539,6 +7307,1330 @@ async function loadClaims() {
   });
 }
 
+// ── SHOP ORDERS ──────────────────────────────────────────────────────────────
+// The LEBYCLE parts shop, after the client pays (api/_shop-admin.js):
+//   Not paid -> Paid -> Ordered from LEBYCLE -> On its way -> Delivered
+// with Refund available from Paid onwards. Every step is a conditional write
+// on the server, so two open tabs cannot ship or refund the same order twice.
+// Nothing is deleted from here: an order is a record.
+const SHOP_STATUS = {
+  pending: {
+    label: 'Not paid',
+    fg: 'var(--amber-ink)',
+    bg: 'var(--amber-lt)',
+    edge: 'var(--amber)',
+  },
+  paid: {
+    label: 'Paid - order it',
+    fg: 'var(--blue-text)',
+    bg: 'var(--blue-lt)',
+    edge: 'var(--blue)',
+  },
+  ordered: {
+    label: 'Ordered from LEBYCLE',
+    fg: 'var(--purple-text)',
+    bg: 'var(--purple-lt)',
+    edge: 'var(--purple)',
+  },
+  packed: {
+    label: 'Ordered from LEBYCLE',
+    fg: 'var(--purple-text)',
+    bg: 'var(--purple-lt)',
+    edge: 'var(--purple)',
+  },
+  sent: {
+    label: 'On its way',
+    fg: 'var(--green-text)',
+    bg: 'var(--green-lt)',
+    edge: 'var(--green)',
+  },
+  delivered: { label: 'Delivered', fg: 'var(--gray)', bg: 'var(--border-lt)', edge: 'var(--gray)' },
+  cancelled: {
+    label: 'Cancelled',
+    fg: 'var(--gray)',
+    bg: 'var(--border-lt)',
+    edge: 'var(--border)',
+  },
+  refunded: { label: 'Refunded', fg: 'var(--red-text)', bg: 'var(--red-lt)', edge: 'var(--red)' },
+};
+const SHOP_FILTERS = [
+  ['todo', 'To do', (o) => ['paid', 'ordered', 'packed', 'sent'].includes(o.status)],
+  ['pending', 'Not paid', (o) => o.status === 'pending'],
+  ['paid', 'Paid', (o) => o.status === 'paid'],
+  ['ordered', 'Ordered', (o) => o.status === 'ordered' || o.status === 'packed'],
+  ['sent', 'On its way', (o) => o.status === 'sent'],
+  ['delivered', 'Delivered', (o) => o.status === 'delivered'],
+  ['closed', 'Cancelled / refunded', (o) => o.status === 'cancelled' || o.status === 'refunded'],
+  ['all', 'All', () => true],
+];
+let _shopOrders = [];
+let _shopMode = 'test';
+let _shopFilter = 'todo';
+const _shopOpen = new Set();
+let _shopWired = false;
+
+const soMoney = (n) =>
+  n === null || n === undefined || !Number.isFinite(Number(n)) ? '—' : '$' + Number(n).toFixed(2);
+const soWhen = (iso) =>
+  iso
+    ? new Date(iso).toLocaleString('en-AU', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : '';
+
+async function shopAdmin(body) {
+  const {
+    data: { session },
+  } = await sb.auth.getSession();
+  if (!session) throw new Error('Admin session expired - sign in again.');
+  const r = await fetch('/api/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin-shop', access_token: session.access_token, ...body }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'The server answered ' + r.status);
+  return data;
+}
+
+// ── Reviews (drbikesydney.com.au/reviews, api/_site-reviews.js) ──
+// Published the moment they are written. This screen hides the ones that are
+// spam, abuse or someone's personal details - the ACCC does not allow hiding a
+// genuine bad review, so the hide button asks for the reason.
+let _siteReviews = [];
+let _siteReviewsWired = false;
+const SITE_REVIEW_REASONS = ['Spam', 'Abusive language', 'Personal details', 'Not about Dr. Bike'];
+
+async function siteReviewsAdmin(body) {
+  const {
+    data: { session },
+  } = await sb.auth.getSession();
+  if (!session) throw new Error('Admin session expired - sign in again.');
+  const r = await fetch('/api/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'admin-site-reviews', access_token: session.access_token, ...body }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'The server answered ' + r.status);
+  return data;
+}
+
+async function loadSiteReviews() {
+  const list = document.getElementById('site-reviews-list');
+  if (!list) return;
+  wireSiteReviews();
+  list.innerHTML =
+    '<div style="text-align:center;color:var(--mgray);padding:40px;font-size:13px">Loading the reviews...</div>';
+  try {
+    _siteReviews = (await siteReviewsAdmin({ action: 'list' })).reviews || [];
+    renderSiteReviews();
+  } catch (e) {
+    list.innerHTML = `<div style="background:var(--red-lt);color:var(--red-text);border-radius:12px;padding:14px 16px;font-size:13px">${esc(e.message)}</div>`;
+  }
+}
+
+function renderSiteReviews() {
+  const list = document.getElementById('site-reviews-list');
+  if (!list) return;
+  if (!_siteReviews.length) {
+    list.innerHTML = `<div style="background:var(--white);border:1px solid var(--border);border-radius:12px;padding:32px 20px;text-align:center">
+        <div style="font-size:15px;font-weight:700;color:var(--navy)">No reviews yet</div>
+        <div style="font-size:13px;color:var(--mgray);margin-top:6px">They appear here the moment someone posts one on <a href="/reviews" target="_blank" rel="noopener" style="color:var(--blue-text)">drbikesydney.com.au/reviews</a>.</div>
+      </div>`;
+    return;
+  }
+  list.innerHTML = _siteReviews
+    .map((r) => {
+      const hidden = r.status === 'hidden';
+      const n = Math.max(1, Math.min(5, Number(r.rating) || 0));
+      const photos = (r.photos || [])
+        .map(
+          (u) =>
+            `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(String(u).replace(/\.jpg$/, '_t.jpg'))}" alt="Review photo" loading="lazy" style="width:64px;height:64px;object-fit:cover;border-radius:8px;display:block"></a>`
+        )
+        .join('');
+      const reasons = SITE_REVIEW_REASONS.map(
+        (x) => `<option value="${esc(x)}">${esc(x)}</option>`
+      ).join('');
+      const action = hidden
+        ? `<button type="button" class="btn-sec" data-rv-show="${esc(r.id)}" style="min-height:40px;padding:8px 14px;border:1.5px solid var(--border);background:var(--white);color:var(--navy);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:var(--sans)">Show it again</button>`
+        : `<select class="inp" data-rv-reason="${esc(r.id)}" aria-label="Why hide it" style="width:auto;min-height:40px;padding:6px 10px;font-size:13px;cursor:pointer">${reasons}</select>
+           <button type="button" data-rv-hide="${esc(r.id)}" style="min-height:40px;padding:8px 14px;border:1.5px solid var(--red-lt);background:var(--white);color:var(--red-text);border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;font-family:var(--sans)">Hide</button>`;
+      return `<div style="background:var(--white);border:1px solid var(--border);border-left:3px solid ${hidden ? 'var(--slate)' : 'var(--green)'};border-radius:12px;padding:14px 16px;${hidden ? 'opacity:0.75' : ''}">
+          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start">
+            <div style="min-width:0">
+              <div style="font-size:15px;font-weight:700;color:var(--navy)">${esc(r.name)} <span style="color:var(--amber-bright);font-weight:400;letter-spacing:1px">${'&#9733;'.repeat(n)}${'&#9734;'.repeat(5 - n)}</span></div>
+              <div style="font-size:12px;color:var(--mgray);margin-top:2px">${esc(soWhen(r.created_at))}${r.email ? ' · ' + esc(r.email) : ''}</div>
+            </div>
+            <span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;${hidden ? 'background:var(--border-lt);color:var(--slate)' : 'background:var(--green-lt);color:var(--green-ink)'}">${hidden ? 'Hidden' + (r.hidden_reason ? ' - ' + esc(r.hidden_reason) : '') : 'On the website'}</span>
+          </div>
+          <div style="font-size:14px;color:var(--navy);line-height:1.55;margin-top:10px;white-space:pre-line">${esc(r.comment)}</div>
+          ${photos ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${photos}</div>` : ''}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px">${action}</div>
+        </div>`;
+    })
+    .join('');
+}
+
+function wireSiteReviews() {
+  if (_siteReviewsWired) return;
+  _siteReviewsWired = true;
+  document.getElementById('site-reviews-list')?.addEventListener('click', async (e) => {
+    const hide = e.target.closest('[data-rv-hide]');
+    const show = e.target.closest('[data-rv-show]');
+    const btn = hide || show;
+    if (!btn) return;
+    const id = hide ? hide.dataset.rvHide : show.dataset.rvShow;
+    const reason = hide
+      ? [...document.querySelectorAll('[data-rv-reason]')].find((s) => s.dataset.rvReason === id)
+          ?.value || 'Spam'
+      : null;
+    btn.disabled = true;
+    try {
+      await siteReviewsAdmin({ action: 'set', id, status: hide ? 'hidden' : 'published', reason });
+      await loadSiteReviews();
+    } catch (err) {
+      btn.disabled = false;
+      alert(err.message);
+    }
+  });
+}
+
+async function loadShopOrders() {
+  const list = document.getElementById('shop-orders-list');
+  if (!list) return;
+  wireShopOrders();
+  list.innerHTML =
+    '<div style="text-align:center;color:var(--mgray);padding:40px;font-size:13px">Loading the orders...</div>';
+  try {
+    const data = await shopAdmin({ action: 'list' });
+    _shopOrders = data.orders || [];
+    _shopMode = data.shopMode || 'test';
+    renderShopOrders();
+  } catch (e) {
+    list.innerHTML = `<div style="background:var(--red-lt);color:var(--red-text);border-radius:12px;padding:14px 16px;font-size:13px">${esc(e.message)}</div>`;
+  }
+}
+
+// ── Sales report (api/_shop-admin.js report) ──
+let _shopReportOpen = false;
+let _shopReport = null;
+let _shopReportDays = 30;
+let _shopReportTest = false;
+
+async function loadShopReport() {
+  _shopReport = { loading: true };
+  renderShopOrders();
+  try {
+    _shopReport = await shopAdmin({
+      action: 'report',
+      days: _shopReportDays,
+      includeTest: _shopReportTest,
+    });
+  } catch (e) {
+    _shopReport = { error: e.message };
+  }
+  renderShopOrders();
+}
+
+function shopReportPanel() {
+  const r = _shopReport || {};
+  const m = (n) => (n === null || n === undefined ? '—' : '$' + Number(n).toFixed(2));
+  const tile = (label, value, sub) =>
+    `<div style="background:var(--off);border-radius:10px;padding:12px 14px;min-width:0"><div style="font-size:11px;font-weight:600;color:var(--mgray);text-transform:uppercase;letter-spacing:0.06em">${label}</div><div style="font-size:20px;font-weight:800;color:var(--navy);margin-top:4px;font-variant-numeric:tabular-nums">${value}</div>${sub ? `<div style="font-size:12px;color:var(--mgray);margin-top:2px">${sub}</div>` : ''}</div>`;
+  const controls = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <select class="inp" data-rep-days aria-label="Period" style="width:auto;min-height:40px;padding:6px 10px;font-size:13px;cursor:pointer">
+        ${[
+          [7, 'Last 7 days'],
+          [30, 'Last 30 days'],
+          [90, 'Last 90 days'],
+          [365, 'Last 12 months'],
+          [0, 'All time'],
+        ]
+          .map(
+            ([d, l]) =>
+              `<option value="${d}"${d === _shopReportDays ? ' selected' : ''}>${l}</option>`
+          )
+          .join('')}
+      </select>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--navy);cursor:pointer;min-height:40px"><input type="checkbox" data-rep-test${_shopReportTest ? ' checked' : ''} style="width:18px;height:18px"> Include test orders</label>
+    </div>`;
+  let body;
+  if (r.loading)
+    body = '<div style="color:var(--mgray);font-size:13px;padding:12px 0">Adding it up...</div>';
+  else if (r.error)
+    body = `<div style="color:var(--red-text);font-size:13px;padding:12px 0">${esc(r.error)}</div>`;
+  else {
+    const top = (r.top || [])
+      .map(
+        (p) =>
+          `<tr><td style="padding:6px 8px 6px 0;font-size:13px;color:var(--navy)">${esc(p.name)}</td><td style="padding:6px 8px;font-size:13px;text-align:right">${p.qty}</td><td style="padding:6px 8px;font-size:13px;text-align:right">${m(p.revenue)}</td><td style="padding:6px 0 6px 8px;font-size:13px;text-align:right;font-weight:700;color:var(--green-text)">${m(p.margin)}</td></tr>`
+      )
+      .join('');
+    body = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px">
+        ${tile('Orders', r.orders ?? 0, r.avgOrder ? 'avg ' + m(r.avgOrder) : '')}
+        ${tile('Sales', m(r.revenue), r.shipping ? 'incl. ' + m(r.shipping) + ' shipping' : '')}
+        ${tile('Your cost', m(r.cost), "at today's LEBYCLE prices")}
+        ${tile('Margin', m(r.margin), r.marginPct === null || r.marginPct === undefined ? '' : r.marginPct + '% of product sales')}
+        ${tile('Refunds', r.refunds?.count ?? 0, r.refunds?.amount ? m(r.refunds.amount) : '')}
+      </div>
+      ${r.missingCost ? `<div style="font-size:12px;color:var(--amber-ink);margin-top:8px">${r.missingCost} sold line(s) have no cost loaded, so the margin is higher than it really is. Add the cost in Shop Products.</div>` : ''}
+      ${r.notPaid ? `<div style="font-size:12px;color:var(--mgray);margin-top:6px">${r.notPaid} checkout(s) started and never paid in this period (not counted).</div>` : ''}
+      ${
+        top
+          ? `<div style="font-size:13px;font-weight:700;color:var(--navy);margin:14px 0 4px">Best sellers</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:420px"><thead><tr>${['Product', 'Sold', 'Sales', 'Margin'].map((h, i) => `<th style="text-align:${i ? 'right' : 'left'};font-size:11px;color:var(--mgray);font-weight:600;padding:0 ${i === 3 ? 0 : 8}px 6px ${i ? 8 : 0}px;text-transform:uppercase;letter-spacing:0.06em">${h}</th>`).join('')}</tr></thead><tbody>${top}</tbody></table></div>`
+          : '<div style="font-size:13px;color:var(--mgray);margin-top:12px">No sales in this period yet.</div>'
+      }`;
+  }
+  return `<div data-so-report-panel style="background:var(--white);border:1px solid var(--border);border-left:3px solid var(--purple);border-radius:12px;padding:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div style="font-size:15px;font-weight:700;color:var(--navy)">Sales report</div>${controls}</div>
+      ${body}
+    </div>`;
+}
+
+function renderShopOrders() {
+  const bar = document.getElementById('shop-orders-filters');
+  const list = document.getElementById('shop-orders-list');
+  if (!bar || !list) return;
+  bar.innerHTML =
+    SHOP_FILTERS.map(([key, label, keep]) => {
+      const n = _shopOrders.filter(keep).length;
+      const on = key === _shopFilter;
+      return `<button type="button" data-so-filter="${key}" aria-pressed="${on}" style="min-height:40px;padding:0 14px;border-radius:20px;border:1.5px solid ${on ? 'var(--blue)' : 'var(--border)'};background:${on ? 'var(--blue-lt)' : 'var(--white)'};color:${on ? 'var(--blue-text)' : 'var(--navy)'};font-size:13px;font-weight:600;font-family:var(--sans);cursor:pointer">${label} <span style="color:var(--mgray);font-weight:500">${n}</span></button>`;
+    }).join('') +
+    `<button type="button" data-so-report aria-pressed="${_shopReportOpen}" style="margin-left:auto;min-height:40px;padding:0 14px;border-radius:8px;border:1.5px solid ${_shopReportOpen ? 'var(--purple)' : 'var(--border)'};background:${_shopReportOpen ? 'var(--purple-lt)' : 'var(--white)'};color:${_shopReportOpen ? 'var(--purple-text)' : 'var(--navy)'};font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Sales report</button>`;
+
+  const banners = [];
+  if (_shopOrders.length && !_shopOrders[0].migrated) {
+    banners.push(
+      '<div style="background:var(--amber-lt);color:var(--amber-ink);border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.5"><strong>One SQL step is missing.</strong> Run <code>scripts/shop-orders-fulfillment.sql</code> in Supabase &gt; SQL Editor. Until then the orders show here but cannot be moved to Ordered, On its way or Delivered.</div>'
+    );
+  }
+  if (_shopMode === 'test') {
+    banners.push(
+      '<div style="background:var(--off);border:1px dashed var(--border);color:var(--gray);border-radius:12px;padding:12px 16px;font-size:13px">The shop is on Stripe <strong>test</strong> keys: these are practice orders, no real money moved.</div>'
+    );
+  }
+
+  if (_shopReportOpen) banners.unshift(shopReportPanel());
+  const keep = (SHOP_FILTERS.find(([k]) => k === _shopFilter) || SHOP_FILTERS[0])[2];
+  const shown = _shopOrders.filter(keep);
+  if (!shown.length) {
+    list.innerHTML =
+      banners.join('') +
+      `<div style="text-align:center;padding:48px;color:var(--mgray)"><div style="font-size:36px;margin-bottom:8px">📦</div><div style="font-weight:700;color:var(--navy);font-size:15px;margin-bottom:4px">${_shopOrders.length ? 'Nothing here' : 'No shop orders yet'}</div><div style="font-size:13px">${_shopOrders.length ? 'Try another filter.' : 'Orders from the parts shop will appear here.'}</div></div>`;
+    return;
+  }
+  list.innerHTML = banners.join('') + shown.map(shopOrderCard).join('');
+}
+
+function shopOrderCard(o) {
+  const st = SHOP_STATUS[o.status] || SHOP_STATUS.pending;
+  const open = _shopOpen.has(o.id);
+  const n = o.items.reduce((s, i) => s + i.qty, 0);
+  return `
+    <div data-so-card="${esc(o.id)}" style="background:var(--white);border:1px solid var(--border);border-left:3px solid ${st.edge};border-radius:12px">
+      <button type="button" data-so-toggle="${esc(o.id)}" aria-expanded="${open}" style="box-sizing:border-box;display:flex;width:100%;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;min-height:44px;background:none;border:0;border-radius:12px;font:inherit;color:inherit;text-align:left">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:15px;font-weight:700;color:var(--navy)">#${esc(o.ref)} · ${esc(o.client.name || o.client.email || 'No name')}</div>
+          <div style="font-size:12px;color:var(--mgray);margin-top:2px">${soWhen(o.createdAt)} · ${n} item${n === 1 ? '' : 's'} · ${soMoney(o.total)}${o.mode === 'test' ? ' · <span style="font-weight:700">TEST</span>' : ''}</div>
+        </div>
+        <span style="background:${st.bg};color:${st.fg};font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;flex-shrink:0">${st.label}</span>
+        <span aria-hidden="true" style="color:var(--mgray);font-size:18px;transform:rotate(${open ? 90 : 0}deg);transition:transform .15s">›</span>
+      </button>
+      ${open ? shopOrderDetail(o) : ''}
+    </div>`;
+}
+
+function shopOrderDetail(o) {
+  const lines = o.items
+    .map((i) => {
+      const cost = i.unitCost === null ? null : i.unitCost * i.qty;
+      const margin = cost === null ? null : i.lineTotal - cost;
+      return `<tr>
+        <td style="padding:7px 8px 7px 0;font-size:13px;color:var(--navy)">${i.qty} × ${esc(i.name)}${i.variant ? `<div style="font-size:12px;color:var(--mgray)">${esc(i.variant)}</div>` : ''}</td>
+        <td style="padding:7px 8px;font-size:12px;color:var(--mgray);font-family:ui-monospace,Menlo,monospace">${esc(i.sku)}</td>
+        <td style="padding:7px 8px;font-size:13px;color:var(--navy);text-align:right">${soMoney(i.lineTotal)}</td>
+        <td style="padding:7px 8px;font-size:13px;color:var(--mgray);text-align:right">${soMoney(cost)}</td>
+        <td style="padding:7px 0 7px 8px;font-size:13px;font-weight:600;color:var(--navy);text-align:right">${soMoney(margin)}</td>
+      </tr>`;
+    })
+    .join('');
+  const costs = o.items.map((i) => (i.unitCost === null ? null : i.unitCost * i.qty));
+  const totalCost = costs.every((c) => c !== null) ? costs.reduce((s, c) => s + c, 0) : null;
+  const margin = totalCost === null ? null : o.total - totalCost;
+  const pct = margin === null || !o.total ? '' : ' (' + Math.round((margin / o.total) * 100) + '%)';
+
+  const step = (label, when, extra) =>
+    when
+      ? `<div style="display:flex;gap:10px;font-size:13px;padding:3px 0"><span style="color:var(--mgray);min-width:150px">${label}</span><span style="color:var(--navy)">${soWhen(when)}${extra ? ' · ' + extra : ''}</span></div>`
+      : '';
+  const track = o.trackingNumber
+    ? `${o.carrier ? esc(o.carrier) + ' ' : ''}<strong>${esc(o.trackingNumber)}</strong>${o.trackingUrl ? ` · <a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener" style="color:var(--blue-text)">track</a>` : ''}`
+    : '';
+
+  const field = (id, label, ph) =>
+    `<label style="display:block;flex:1;min-width:160px"><span style="display:block;font-size:11px;font-weight:600;color:var(--mgray);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">${label}</span><input class="inp" data-so-field="${id}" placeholder="${ph}" style="width:100%;min-height:44px;padding:8px 12px;font-size:14px"></label>`;
+  const btn = (act, label, kind) => {
+    const styles = {
+      primary: 'background:var(--blue);color:#fff;border:none',
+      plain: 'background:var(--white);color:var(--navy);border:1.5px solid var(--border)',
+      danger: 'background:var(--white);color:var(--red-text);border:1.5px solid var(--red-lt)',
+    };
+    return `<button type="button" data-so-act="${act}" data-so-id="${esc(o.id)}" style="${styles[kind]};border-radius:8px;padding:0 16px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">${label}</button>`;
+  };
+  const refundable = ['paid', 'ordered', 'packed', 'sent', 'delivered'].includes(o.status);
+  let next = '';
+  if (o.status === 'pending') {
+    next = `<div style="font-size:13px;color:var(--gray);margin-bottom:10px">The client started paying and the page never confirmed it. Stripe has the answer.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${btn('check', 'Check with Stripe', 'primary')}${btn('cancel', 'Cancel order', 'plain')}</div>`;
+  } else if (o.status === 'paid') {
+    next = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${field('supplierRef', "LEBYCLE's order number", 'e.g. LB-20481')}${btn('ordered', 'Mark as ordered', 'primary')}</div>`;
+  } else if (o.status === 'ordered' || o.status === 'packed') {
+    next = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">${field('carrier', 'Carrier', 'e.g. AusPost')}${field('trackingNumber', 'Tracking number', 'Required')}${field('trackingUrl', 'Tracking link (optional)', 'https://...')}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${btn('sent', 'Mark as sent - emails the client', 'primary')}</div>`;
+  } else if (o.status === 'sent') {
+    next = `<div style="display:flex;gap:8px;flex-wrap:wrap">${btn('delivered', 'Mark as delivered', 'primary')}</div>`;
+  }
+
+  return `
+    <div style="border-top:1px solid var(--border-lt);padding:14px 16px 16px">
+      <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;min-width:520px">
+          <thead><tr>
+            <th style="text-align:left;font-size:11px;color:var(--mgray);font-weight:600;padding:0 8px 6px 0;text-transform:uppercase;letter-spacing:0.06em">Item</th>
+            <th style="text-align:left;font-size:11px;color:var(--mgray);font-weight:600;padding:0 8px 6px;text-transform:uppercase;letter-spacing:0.06em">SKU</th>
+            <th style="text-align:right;font-size:11px;color:var(--mgray);font-weight:600;padding:0 8px 6px;text-transform:uppercase;letter-spacing:0.06em">Charged</th>
+            <th style="text-align:right;font-size:11px;color:var(--mgray);font-weight:600;padding:0 8px 6px;text-transform:uppercase;letter-spacing:0.06em">Your cost</th>
+            <th style="text-align:right;font-size:11px;color:var(--mgray);font-weight:600;padding:0 0 6px 8px;text-transform:uppercase;letter-spacing:0.06em">Margin</th>
+          </tr></thead>
+          <tbody>${lines}</tbody>
+          <tfoot><tr>
+            <td colspan="2" style="padding:9px 8px 0 0;font-size:13px;font-weight:700;color:var(--navy);border-top:1px solid var(--border)">Total${o.shipping ? ' (incl. ' + soMoney(o.shipping) + ' shipping)' : ''}</td>
+            <td style="padding:9px 8px 0;font-size:14px;font-weight:800;color:var(--navy);text-align:right;border-top:1px solid var(--border)">${soMoney(o.total)}</td>
+            <td style="padding:9px 8px 0;font-size:13px;color:var(--mgray);text-align:right;border-top:1px solid var(--border)">${soMoney(totalCost)}</td>
+            <td style="padding:9px 0 0 8px;font-size:14px;font-weight:800;color:var(--green-text);text-align:right;border-top:1px solid var(--border)">${soMoney(margin)}${pct}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:16px">
+        <div>
+          <div style="font-size:11px;font-weight:600;color:var(--mgray);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">Ship to</div>
+          <div style="font-size:14px;font-weight:600;color:var(--navy)">${esc(o.client.name || '—')}</div>
+          <div style="font-size:13px;color:var(--gray);line-height:1.6">${esc(o.address || 'No address')}<br>
+            ${o.client.phone ? `<a href="tel:${esc(o.client.phone)}" style="color:var(--blue-text)">${esc(o.client.phone)}</a> · ` : ''}<a href="mailto:${esc(o.client.email)}" style="color:var(--blue-text)">${esc(o.client.email)}</a></div>
+        </div>
+        <div>
+          <div style="font-size:11px;font-weight:600;color:var(--mgray);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">History</div>
+          ${step('Created', o.createdAt)}${step('Paid', o.paidAt)}${step('Ordered from LEBYCLE', o.orderedAt, o.supplierRef ? 'their #' + esc(o.supplierRef) : '')}${step('Sent', o.sentAt, track)}${step('Delivered', o.deliveredAt)}${step('Refunded', o.refundedAt)}
+        </div>
+      </div>
+
+      ${next ? `<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-lt)">${next}</div>` : ''}
+
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-lt);display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <label style="display:block;flex:1;min-width:220px"><span style="display:block;font-size:11px;font-weight:600;color:var(--mgray);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px">Notes</span>
+          <textarea class="inp" data-so-field="notes" rows="2" style="width:100%;padding:8px 12px;font-size:13px;resize:vertical">${esc(o.notes || '')}</textarea></label>
+        ${btn('note', 'Save note', 'plain')}
+        ${refundable ? btn('refund', 'Refund ' + soMoney(o.total), 'danger') : ''}
+      </div>
+    </div>`;
+}
+
+const SHOP_DONE = {
+  check: 'Checked with Stripe',
+  cancel: 'Order cancelled',
+  ordered: 'Marked as ordered',
+  sent: 'Marked as sent - the client gets the tracking number',
+  delivered: 'Marked as delivered',
+  refund: 'Refunded',
+  note: 'Note saved',
+};
+
+async function runShopAction(btn) {
+  const id = btn.dataset.soId;
+  const action = btn.dataset.soAct;
+  const card = btn.closest('[data-so-card]');
+  const val = (f) => card?.querySelector(`[data-so-field="${f}"]`)?.value.trim() || '';
+  const order = _shopOrders.find((o) => o.id === id);
+  if (
+    action === 'refund' &&
+    !confirm(
+      `Refund ${soMoney(order?.total)} to the client's card for order #${order?.ref}?\n\nStripe sends the money back. This cannot be undone.`
+    )
+  )
+    return;
+  if (action === 'cancel' && !confirm(`Cancel unpaid order #${order?.ref}? Nothing was charged.`))
+    return;
+  const body = { action, orderId: id };
+  if (action === 'ordered') body.supplierRef = val('supplierRef');
+  if (action === 'sent')
+    Object.assign(body, {
+      carrier: val('carrier'),
+      trackingNumber: val('trackingNumber'),
+      trackingUrl: val('trackingUrl'),
+    });
+  if (action === 'note') body.notes = val('notes');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.style.opacity = '0.5';
+  btn.textContent = 'Working...';
+  try {
+    const r = await shopAdmin(body);
+    let msg = SHOP_DONE[action] || 'Done';
+    if (action === 'check')
+      msg =
+        r.status === 'paid'
+          ? 'Stripe says PAID - the client and you were notified'
+          : 'Stripe says: ' + r.status;
+    if (r.emailed === false) msg += ' (the email to the client failed - see the note)';
+    showToast(msg);
+    await loadShopOrders();
+  } catch (e) {
+    showToast(e.message);
+    btn.disabled = false;
+    btn.style.opacity = '';
+    btn.textContent = label;
+  }
+}
+
+function wireShopOrders() {
+  if (_shopWired) return;
+  _shopWired = true;
+  document.getElementById('shop-orders-list')?.addEventListener('change', (e) => {
+    if (e.target.matches('[data-rep-days]')) {
+      _shopReportDays = Number(e.target.value);
+      loadShopReport();
+    } else if (e.target.matches('[data-rep-test]')) {
+      _shopReportTest = e.target.checked;
+      loadShopReport();
+    }
+  });
+  document.getElementById('shop-orders-filters')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-so-report]')) {
+      _shopReportOpen = !_shopReportOpen;
+      if (_shopReportOpen) loadShopReport();
+      else renderShopOrders();
+      return;
+    }
+    const f = e.target.closest('[data-so-filter]');
+    if (!f) return;
+    _shopFilter = f.dataset.soFilter;
+    renderShopOrders();
+  });
+  document.getElementById('shop-orders-list')?.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-so-toggle]');
+    if (t) {
+      const id = t.dataset.soToggle;
+      if (_shopOpen.has(id)) _shopOpen.delete(id);
+      else _shopOpen.add(id);
+      renderShopOrders();
+      return;
+    }
+    const a = e.target.closest('[data-so-act]');
+    if (a && !a.disabled) runShopAction(a);
+  });
+}
+
+// ── SHOP PRODUCTS ────────────────────────────────────────────────────────────
+// The LEBYCLE catalogue, edited by hand (api/_shop-admin-catalog.js): name,
+// section, description, photo, and per option the price, Diego's cost (with
+// the margin worked out live as he types) and the stock. Empty stock means no
+// limit; 0 means sold out - it stays visible in the shop but cannot be bought.
+// "Visible" off hides a product without losing it; Delete removes it for good
+// (orders keep their own copy of names and prices).
+let _spData = null;
+let _spQuery = '';
+let _spSection = 'all';
+let _spStatus = 'all';
+let _spShown = 30;
+const _spOpen = new Set();
+let _spWired = false;
+
+const SP_STATUS = [
+  ['all', 'All products'],
+  ['visible', 'Visible'],
+  ['hidden', 'Hidden'],
+  ['soldout', 'Sold out'],
+  ['low', 'Low stock (5 or less)'],
+  ['nophoto', 'No photo'],
+  ['featured', 'Featured'],
+];
+const SP_LABEL =
+  'display:block;font-size:11px;font-weight:600;color:var(--mgray);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px';
+
+function spMargin(price, cost) {
+  const p = Number(price);
+  const c = cost === '' || cost === null || cost === undefined ? NaN : Number(cost);
+  if (!Number.isFinite(p) || !Number.isFinite(c) || p <= 0) return '—';
+  const m = p - c;
+  return '$' + m.toFixed(2) + ' (' + Math.round((m / p) * 100) + '%)';
+}
+
+function spKeep(p) {
+  const q = _spQuery.toLowerCase();
+  if (
+    q &&
+    !p.name.toLowerCase().includes(q) &&
+    !p.variants.some((v) => v.sku.toLowerCase().includes(q))
+  )
+    return false;
+  if (_spSection !== 'all' && p.section !== _spSection) return false;
+  if (_spStatus === 'visible') return p.active;
+  if (_spStatus === 'hidden') return !p.active;
+  if (_spStatus === 'soldout') return p.variants.some((v) => v.stock === 0);
+  if (_spStatus === 'low') return p.variants.some((v) => v.stock !== null && v.stock <= 5);
+  if (_spStatus === 'nophoto') return !p.photoRef;
+  if (_spStatus === 'featured') return p.featured;
+  return true;
+}
+
+async function loadShopProducts() {
+  const list = document.getElementById('sp-list');
+  if (!list) return;
+  wireShopProducts();
+  list.innerHTML =
+    '<div style="text-align:center;color:var(--mgray);padding:40px;font-size:13px">Loading the catalogue...</div>';
+  try {
+    _spData = await shopAdmin({ action: 'products' });
+    renderShopProducts();
+  } catch (e) {
+    list.innerHTML = `<div style="background:var(--red-lt);color:var(--red-text);border-radius:12px;padding:14px 16px;font-size:13px">${esc(e.message)}</div>`;
+  }
+}
+
+function renderShopProducts() {
+  const bar = document.getElementById('sp-toolbar');
+  const list = document.getElementById('sp-list');
+  if (!bar || !list || !_spData) return;
+  const sections = _spData.sections || [];
+  if (!bar.dataset.built) {
+    bar.dataset.built = '1';
+    bar.innerHTML = `
+      <input id="sp-q" class="inp" type="search" placeholder="Search by name or code" aria-label="Search products" style="flex:1;min-width:200px;min-height:44px;padding:8px 12px;font-size:14px">
+      <select id="sp-section" class="inp" aria-label="Section" style="width:auto;min-height:44px;padding:8px 12px;font-size:14px;cursor:pointer">
+        <option value="all">All sections</option>${sections.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}
+      </select>
+      <select id="sp-status" class="inp" aria-label="Status" style="width:auto;min-height:44px;padding:8px 12px;font-size:14px;cursor:pointer">
+        ${SP_STATUS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}
+      </select>
+      <button type="button" data-sp-settings-open style="background:var(--white);color:var(--navy);border:1.5px solid var(--border);border-radius:8px;padding:0 14px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Shop settings</button>
+      <button type="button" data-sp-import-open style="background:var(--white);color:var(--navy);border:1.5px solid var(--border);border-radius:8px;padding:0 14px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Import LEBYCLE list</button>
+      <input type="file" id="sp-import-file" accept=".xlsx,.csv" hidden>
+      <button type="button" data-sp-new style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:0 16px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">+ Add product</button>`;
+  }
+
+  const all = _spData.products || [];
+  const shown = all.filter(spKeep);
+  const head = [];
+  if (!_spData.migrated) {
+    head.push(
+      '<div style="background:var(--amber-lt);color:var(--amber-ink);border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.5"><strong>One SQL step is missing.</strong> Run <code>scripts/shop-catalog-admin.sql</code> in Supabase &gt; SQL Editor. Until then you can look, but saving answers that the step is missing (descriptions and stock need it).</div>'
+    );
+  }
+  if (_spPanel === 'settings') head.push(spSettingsPanel());
+  if (_spPanel === 'import') head.push(spImportPanel());
+  head.push(
+    `<div style="font-size:13px;color:var(--mgray)">${shown.length} of ${all.length} products</div>`
+  );
+  if (_spOpen.has('__new')) head.push(spCard(null));
+  const rows = shown.slice(0, _spShown).map(spCard).join('');
+  const more =
+    shown.length > _spShown
+      ? `<button type="button" data-sp-more style="background:var(--white);color:var(--navy);border:1.5px solid var(--border);border-radius:8px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Show ${Math.min(30, shown.length - _spShown)} more</button>`
+      : '';
+  list.innerHTML =
+    head.join('') +
+    (rows ||
+      '<div style="text-align:center;padding:40px;color:var(--mgray);font-size:13px">No products match.</div>') +
+    more;
+  const sf = list.querySelector('[data-sp-settings]');
+  if (sf) spRulesExample(sf);
+}
+
+function spCard(p) {
+  const isNew = !p;
+  const key = isNew ? '__new' : p.slug;
+  const open = _spOpen.has(key);
+  if (isNew)
+    return `<div data-sp-card="__new" style="background:var(--white);border:1px solid var(--border);border-left:3px solid var(--blue);border-radius:12px">${spEditor(null)}</div>`;
+  const prices = p.variants.map((v) => v.price);
+  const from = Math.min(...prices);
+  const to = Math.max(...prices);
+  const soldOut = p.variants.length && p.variants.every((v) => v.stock === 0);
+  const someOut = !soldOut && p.variants.some((v) => v.stock === 0);
+  const badge = (txt, fg, bg) =>
+    `<span style="background:${bg};color:${fg};font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;flex-shrink:0">${txt}</span>`;
+  const sec = (_spData.sections || []).find((s) => s.id === p.section)?.name || p.section;
+  return `
+    <div data-sp-card="${esc(key)}" style="background:var(--white);border:1px solid var(--border);border-left:3px solid ${p.active ? (soldOut ? 'var(--red)' : 'var(--green)') : 'var(--border)'};border-radius:12px">
+      <button type="button" data-sp-toggle="${esc(key)}" aria-expanded="${open}" style="box-sizing:border-box;display:flex;width:100%;align-items:center;gap:12px;padding:10px 16px;cursor:pointer;min-height:44px;background:none;border:0;border-radius:12px;font:inherit;color:inherit;text-align:left">
+        <span style="width:48px;height:48px;border-radius:8px;background:var(--off);flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--mgray);font-size:11px">${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">` : 'No photo'}</span>
+        <span style="flex:1;min-width:0">
+          <span style="display:block;font-size:15px;font-weight:700;color:var(--navy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</span>
+          <span style="display:block;font-size:12px;color:var(--mgray);margin-top:2px">${esc(sec)} · ${p.variants.length} option${p.variants.length === 1 ? '' : 's'} · $${from.toFixed(2)}${to !== from ? '–$' + to.toFixed(2) : ''}</span>
+        </span>
+        ${p.featured ? badge('★ Featured', 'var(--amber-ink)', 'var(--amber-lt)') : ''}
+        ${!p.active ? badge('Hidden', 'var(--gray)', 'var(--border-lt)') : ''}
+        ${soldOut ? badge('Sold out', 'var(--red-text)', 'var(--red-lt)') : someOut ? badge('Some sold out', 'var(--amber-ink)', 'var(--amber-lt)') : ''}
+        <span aria-hidden="true" style="color:var(--mgray);font-size:18px;transform:rotate(${open ? 90 : 0}deg);transition:transform .15s">›</span>
+      </button>
+      ${open ? spEditor(p) : ''}
+    </div>`;
+}
+
+function spVariantRow(v, isNewRow) {
+  return `<tr data-sp-row${isNewRow ? ' data-sp-newrow' : ''}>
+    <td style="padding:4px 6px 4px 0"><input class="inp" data-f="label" value="${esc(v.label)}" aria-label="Option" placeholder="e.g. 700x28c Presta" style="width:100%;min-width:140px;min-height:40px;padding:6px 10px;font-size:13px"></td>
+    <td style="padding:4px 6px"><input class="inp" data-f="sku" value="${esc(v.sku)}" aria-label="Code" placeholder="SKU"${isNewRow ? '' : ' readonly'} style="width:100%;min-width:110px;min-height:40px;padding:6px 10px;font-size:12px;font-family:ui-monospace,Menlo,monospace${isNewRow ? '' : ';background:var(--off);color:var(--mgray)'}"></td>
+    <td style="padding:4px 6px"><input class="inp" data-f="cost" type="number" step="0.01" min="0" value="${v.cost === null || v.cost === undefined ? '' : v.cost}" aria-label="Your cost" style="width:90px;min-height:40px;padding:6px 10px;font-size:13px;text-align:right"></td>
+    <td style="padding:4px 6px"><input class="inp" data-f="price" type="number" step="0.01" min="0.01" value="${v.price ?? ''}" aria-label="Price" style="width:90px;min-height:40px;padding:6px 10px;font-size:13px;text-align:right"></td>
+    <td data-sp-margin style="padding:4px 6px;font-size:13px;font-weight:600;color:var(--green-text);text-align:right;white-space:nowrap">${spMargin(v.price, v.cost)}</td>
+    <td style="padding:4px 6px"><input class="inp" data-f="stock" type="number" step="1" min="0" value="${v.stock === null || v.stock === undefined ? '' : v.stock}" aria-label="Stock (empty = no limit)" placeholder="∞" style="width:80px;min-height:40px;padding:6px 10px;font-size:13px;text-align:right"></td>
+    <td style="padding:4px 0 4px 6px"><button type="button" data-sp-delrow aria-label="Remove this option" style="background:none;border:1.5px solid var(--border);border-radius:8px;min-width:40px;min-height:40px;color:var(--red-text);cursor:pointer;font-size:16px">×</button></td>
+  </tr>`;
+}
+
+function spEditor(p) {
+  const isNew = !p;
+  const sections = _spData.sections || [];
+  const d = p || {
+    name: '',
+    section: sections[0]?.id || 'parts',
+    active: true,
+    featured: false,
+    description: '',
+    photoRef: null,
+    img: null,
+    gallery: [],
+    variants: [{ sku: '', label: '', cost: null, price: '', stock: null }],
+  };
+  const gallery = d.gallery || [];
+  return `
+    <form data-sp-form="${isNew ? '__new' : esc(p.slug)}" data-photo-ref="${esc(d.photoRef || '')}" data-gallery="${esc(JSON.stringify(gallery.map((g) => g.ref)))}" style="border-top:${isNew ? '0' : '1px solid var(--border-lt)'};padding:14px 16px 16px" novalidate>
+      ${isNew ? '<div style="font-size:15px;font-weight:700;color:var(--navy);margin-bottom:12px">New product</div>' : ''}
+      <div style="display:grid;grid-template-columns:120px 1fr;gap:16px;align-items:start">
+        <div>
+          <div data-sp-preview style="width:120px;height:120px;border-radius:10px;background:var(--off);overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--mgray);font-size:12px">${d.img ? `<img src="${esc(d.img)}" alt="" style="width:100%;height:100%;object-fit:cover">` : 'No photo'}</div>
+          <label style="position:relative;display:flex;align-items:center;justify-content:center;margin-top:8px;min-height:40px;border:1.5px solid var(--border);border-radius:8px;font-size:12px;font-weight:700;color:var(--navy);cursor:pointer">${d.img ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" data-sp-photo style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer"></label>
+        </div>
+        <div style="display:grid;gap:12px">
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <label style="display:block;flex:2;min-width:220px"><span style="${SP_LABEL}">Name</span><input class="inp" data-f="name" value="${esc(d.name)}" style="width:100%;min-height:44px;padding:8px 12px;font-size:14px"></label>
+            <label style="display:block;flex:1;min-width:150px"><span style="${SP_LABEL}">Section</span>
+              <select class="inp" data-f="section" style="width:100%;min-height:44px;padding:8px 12px;font-size:14px;cursor:pointer">${sections.map((s) => `<option value="${esc(s.id)}"${s.id === d.section ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+            <label style="display:flex;align-items:center;gap:8px;min-height:44px;align-self:flex-end;font-size:14px;color:var(--navy);cursor:pointer"><input type="checkbox" data-f="active"${d.active ? ' checked' : ''} style="width:20px;height:20px"> Visible in the shop</label>
+            <label style="display:flex;align-items:center;gap:8px;min-height:44px;align-self:flex-end;font-size:14px;color:var(--navy);cursor:pointer"><input type="checkbox" data-f="featured"${d.featured ? ' checked' : ''} style="width:20px;height:20px"> Featured on the shop home</label>
+          </div>
+          <label style="display:block"><span style="${SP_LABEL}">Description (what the client reads on the product page)</span>
+            <textarea class="inp" data-f="description" rows="3" maxlength="2000" style="width:100%;padding:8px 12px;font-size:13px;resize:vertical">${esc(d.description || '')}</textarea></label>
+          <label style="display:block;max-width:280px"><span style="${SP_LABEL}">Extra shipping for this item (AUD, empty = none)</span>
+            <input class="inp" data-f="shipSurcharge" type="number" step="0.01" min="0" value="${d.shipSurcharge ? d.shipSurcharge : ''}" placeholder="0.00" style="width:100%;min-height:44px;padding:8px 12px;font-size:14px">
+            <span style="display:block;font-size:12px;color:var(--mgray);margin-top:4px">For heavy/bulky items. Added on top of the flat shipping fee, and shown to the client as "heavier item".</span></label>
+          <div>
+            <span style="${SP_LABEL}">More photos (up to 8, shown as thumbnails on the product page)</span>
+            <div data-sp-gallery style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              ${gallery.map((g) => spGalleryThumb(g.ref, g.img)).join('')}
+              <label style="position:relative;display:flex;align-items:center;justify-content:center;width:64px;height:64px;border:1.5px dashed var(--border);border-radius:8px;font-size:22px;color:var(--mgray);cursor:pointer" title="Add photos">+<input type="file" accept="image/*" multiple data-sp-gallery-add aria-label="Add more photos" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer"></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;min-width:640px">
+          <thead><tr>
+            ${['Option', 'Code (SKU)', 'Your cost', 'Price', 'Margin', 'Stock', ''].map((h, i) => `<th style="text-align:${i >= 2 && i <= 5 ? 'right' : 'left'};font-size:11px;color:var(--mgray);font-weight:600;padding:0 6px 6px ${i ? '6px' : '0'};text-transform:uppercase;letter-spacing:0.06em">${h}</th>`).join('')}
+          </tr></thead>
+          <tbody data-sp-rows>${d.variants.map((v) => spVariantRow(v, isNew)).join('')}</tbody>
+        </table>
+      </div>
+      <div style="font-size:12px;color:var(--mgray);margin-top:6px">Stock: empty = no limit · 0 = sold out (still shown, cannot be bought).</div>
+      <button type="button" data-sp-addrow style="margin-top:10px;background:var(--off);border:1.5px dashed var(--border);border-radius:8px;min-height:40px;padding:0 14px;font-size:13px;font-weight:600;color:var(--navy);font-family:var(--sans);cursor:pointer">+ Add an option</button>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--border-lt)">
+        <button type="submit" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:0 18px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">${isNew ? 'Create product' : 'Save changes'}</button>
+        ${isNew ? '<button type="button" data-sp-cancel style="background:var(--white);color:var(--navy);border:1.5px solid var(--border);border-radius:8px;padding:0 16px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Cancel</button>' : `<button type="button" data-sp-delete="${esc(p.slug)}" style="margin-left:auto;background:var(--white);color:var(--red-text);border:1.5px solid var(--red-lt);border-radius:8px;padding:0 16px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Delete product</button>`}
+      </div>
+    </form>`;
+}
+
+function spGalleryThumb(ref, img) {
+  return `<span data-g="${esc(ref)}" style="position:relative;width:64px;height:64px;border-radius:8px;background:var(--off);overflow:hidden;display:inline-flex;align-items:center;justify-content:center;color:var(--mgray);font-size:10px">${img ? `<img src="${esc(img)}" alt="" style="width:100%;height:100%;object-fit:cover">` : 'photo'}<button type="button" data-g-del="${esc(ref)}" aria-label="Remove this photo" style="position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;border:0;background:var(--navy);color:#fff;font-size:14px;line-height:1;cursor:pointer">×</button></span>`;
+}
+
+// Uploads each picked file the same way as the main photo, and adds its
+// reference to the form. Nothing is kept until "Save changes".
+async function spAddGallery(form, files) {
+  const refs = JSON.parse(form.dataset.gallery || '[]');
+  const box = form.querySelector('[data-sp-gallery]');
+  const room = 8 - refs.length;
+  if (room <= 0) return showToast('Up to 8 extra photos per product.');
+  let added = 0;
+  for (const file of [...files].slice(0, room)) {
+    const kind = safeImageUpload(file);
+    if (!kind.ok) {
+      showToast(kind.reason);
+      continue;
+    }
+    const blob = await shrinkShopPhoto(file);
+    const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+    const up = await shopAdmin({
+      action: 'photo-upload',
+      slug: form.dataset.spForm === '__new' ? '' : form.dataset.spForm,
+      name: form.querySelector('[data-f="name"]').value,
+      ext,
+    });
+    const { error } = await sb.storage
+      .from(up.bucket)
+      .uploadToSignedUrl(up.path, up.token, blob, { contentType: blob.type });
+    if (error) throw new Error('Upload failed: ' + error.message);
+    refs.push(up.photoRef);
+    box.lastElementChild.insertAdjacentHTML(
+      'beforebegin',
+      spGalleryThumb(up.photoRef, URL.createObjectURL(blob))
+    );
+    added++;
+  }
+  form.dataset.gallery = JSON.stringify(refs);
+  if (files.length > room) showToast('Only ' + room + ' more photo(s) fit - up to 8 per product.');
+  else if (added) showToast(added + ' photo(s) uploaded - press Save to keep them');
+}
+
+function spCollect(form) {
+  // Product fields and option fields never share a name, so a plain lookup is safe.
+  const f = (name) => form.querySelector(`[data-f="${name}"]`);
+  const variants = [...form.querySelectorAll('[data-sp-row]')].map((row) => {
+    const v = (n) => row.querySelector(`[data-f="${n}"]`)?.value.trim() ?? '';
+    return {
+      label: v('label'),
+      sku: v('sku'),
+      cost: v('cost'),
+      price: v('price'),
+      stock: v('stock'),
+    };
+  });
+  const slug = form.dataset.spForm === '__new' ? null : form.dataset.spForm;
+  return {
+    product: {
+      slug,
+      name: f('name').value.trim(),
+      section: f('section').value,
+      active: f('active').checked,
+      description: f('description').value.trim(),
+      photoRef: form.dataset.photoRef || null,
+      featured: f('featured').checked,
+      shipSurcharge:
+        f('shipSurcharge').value.trim() === '' ? null : Number(f('shipSurcharge').value),
+      gallery: JSON.parse(form.dataset.gallery || '[]'),
+    },
+    variants: variants.map((v) => ({
+      ...v,
+      cost: v.cost === '' ? null : Number(v.cost),
+      price: Number(v.price),
+      stock: v.stock === '' ? null : Number(v.stock),
+    })),
+  };
+}
+
+// Product photos are shown up to ~600px wide on the product page; 1000px
+// covers a retina screen and keeps a photo around 80 KB. Same reason as
+// shrinkPhoto(): an uncompressed upload is what blew the storage quota.
+async function shrinkShopPhoto(file) {
+  const bitmap = await window.createImageBitmap(file);
+  const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  let blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', 0.82));
+  // A browser that cannot write WebP hands back a PNG instead: use JPEG then.
+  if (!blob || blob.type !== 'image/webp')
+    blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.85));
+  if (!blob) throw new Error('This photo could not be read. Try a JPG or PNG.');
+  return blob;
+}
+
+async function spUploadPhoto(form, file) {
+  const kind = safeImageUpload(file);
+  if (!kind.ok) throw new Error(kind.reason);
+  const preview = form.querySelector('[data-sp-preview]');
+  preview.textContent = 'Uploading...';
+  const blob = await shrinkShopPhoto(file);
+  const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+  const up = await shopAdmin({
+    action: 'photo-upload',
+    slug: form.dataset.spForm === '__new' ? '' : form.dataset.spForm,
+    name: form.querySelector('[data-f="name"]').value,
+    ext,
+  });
+  const { error } = await sb.storage
+    .from(up.bucket)
+    .uploadToSignedUrl(up.path, up.token, blob, { contentType: blob.type });
+  if (error) throw new Error('Upload failed: ' + error.message);
+  form.dataset.photoRef = up.photoRef;
+  preview.innerHTML = `<img src="${URL.createObjectURL(blob)}" alt="" style="width:100%;height:100%;object-fit:cover">`;
+  showToast('Photo uploaded - press Save to keep it');
+}
+
+async function spSave(form) {
+  const btn = form.querySelector('button[type="submit"]');
+  const body = spCollect(form);
+  btn.disabled = true;
+  btn.style.opacity = '0.5';
+  try {
+    const r = await shopAdmin({ action: 'product-save', ...body });
+    _spOpen.delete('__new');
+    _spOpen.add(r.slug);
+    showToast(body.product.slug ? 'Saved' : 'Product created');
+    await loadShopProducts();
+  } catch (e) {
+    showToast(e.message);
+    btn.disabled = false;
+    btn.style.opacity = '';
+  }
+}
+
+async function spDelete(slug) {
+  const p = (_spData?.products || []).find((x) => x.slug === slug);
+  if (
+    !confirm(
+      `Delete "${p?.name || slug}" for good?\n\nIt disappears from the shop and from this list. Orders already placed keep their copy.\nTo take it off the shop without losing it, untick "Visible in the shop" instead.`
+    )
+  )
+    return;
+  try {
+    await shopAdmin({ action: 'product-delete', slug });
+    _spOpen.delete(slug);
+    showToast('Product deleted');
+    await loadShopProducts();
+  } catch (e) {
+    showToast(e.message);
+  }
+}
+
+function wireShopProducts() {
+  if (_spWired) return;
+  _spWired = true;
+  wireShopSettingsAndImport();
+  const bar = document.getElementById('sp-toolbar');
+  const list = document.getElementById('sp-list');
+  bar?.addEventListener('input', (e) => {
+    if (e.target.id === 'sp-q') {
+      _spQuery = e.target.value.trim();
+      _spShown = 30;
+      renderShopProducts();
+    }
+  });
+  bar?.addEventListener('change', (e) => {
+    if (e.target.id === 'sp-section') _spSection = e.target.value;
+    if (e.target.id === 'sp-status') _spStatus = e.target.value;
+    _spShown = 30;
+    renderShopProducts();
+  });
+  bar?.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-sp-new]')) return;
+    _spOpen.add('__new');
+    renderShopProducts();
+    document.querySelector('[data-sp-form="__new"] [data-f="name"]')?.focus();
+  });
+  list?.addEventListener('click', (e) => {
+    const t = e.target;
+    const tog = t.closest('[data-sp-toggle]');
+    if (tog) {
+      const k = tog.dataset.spToggle;
+      if (_spOpen.has(k)) _spOpen.delete(k);
+      else _spOpen.add(k);
+      renderShopProducts();
+      return;
+    }
+    if (t.closest('[data-sp-more]')) {
+      _spShown += 30;
+      renderShopProducts();
+      return;
+    }
+    if (t.closest('[data-sp-cancel]')) {
+      _spOpen.delete('__new');
+      renderShopProducts();
+      return;
+    }
+    const del = t.closest('[data-sp-delete]');
+    if (del) {
+      spDelete(del.dataset.spDelete);
+      return;
+    }
+    if (t.closest('[data-sp-addrow]')) {
+      const tbody = t.closest('form').querySelector('[data-sp-rows]');
+      tbody.insertAdjacentHTML(
+        'beforeend',
+        spVariantRow({ sku: '', label: '', cost: null, price: '', stock: null }, true)
+      );
+      tbody.lastElementChild.querySelector('[data-f="label"]').focus();
+      return;
+    }
+    const gDel = t.closest('[data-g-del]');
+    if (gDel) {
+      const form = gDel.closest('form');
+      const refs = JSON.parse(form.dataset.gallery || '[]').filter((r) => r !== gDel.dataset.gDel);
+      form.dataset.gallery = JSON.stringify(refs);
+      gDel.closest('[data-g]').remove();
+      return;
+    }
+    const delRow = t.closest('[data-sp-delrow]');
+    if (delRow) {
+      const row = delRow.closest('[data-sp-row]');
+      const form = delRow.closest('form');
+      if (form.querySelectorAll('[data-sp-row]').length === 1) {
+        showToast('A product needs at least one option. Delete the product instead.');
+        return;
+      }
+      const label = row.querySelector('[data-f="label"]').value || 'this option';
+      if (
+        !row.hasAttribute('data-sp-newrow') &&
+        !confirm(`Remove "${label}"? It is deleted when you press Save.`)
+      )
+        return;
+      row.remove();
+    }
+  });
+  // The margin is worked out as Diego types the cost or the price.
+  list?.addEventListener('input', (e) => {
+    const row = e.target.closest('[data-sp-row]');
+    if (!row || !['cost', 'price'].includes(e.target.dataset.f)) return;
+    row.querySelector('[data-sp-margin]').textContent = spMargin(
+      row.querySelector('[data-f="price"]').value,
+      row.querySelector('[data-f="cost"]').value
+    );
+  });
+  list?.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-sp-gallery-add]')) {
+      const files = e.target.files;
+      const form = e.target.closest('form');
+      try {
+        if (files?.length) await spAddGallery(form, files);
+      } catch (err) {
+        showToast(err.message);
+      }
+      e.target.value = '';
+      return;
+    }
+    if (!e.target.matches('[data-sp-photo]')) return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await spUploadPhoto(e.target.closest('form'), file);
+    } catch (err) {
+      showToast(err.message);
+      const pv = e.target.closest('form').querySelector('[data-sp-preview]');
+      if (pv) pv.textContent = 'Upload failed';
+    }
+  });
+  list?.addEventListener('submit', (e) => {
+    const form = e.target.closest('[data-sp-form]');
+    if (!form) return;
+    e.preventDefault();
+    spSave(form);
+  });
+}
+
+// ── SHOP SETTINGS + IMPORT ───────────────────────────────────────────────────
+// Two panels on top of Shop Products (api/_shop-admin-catalog.js):
+//   - Shop settings: shipping fee and "free over", delivery days, and the
+//     pricing rules (exchange rate, cost bands, minimum price) the import uses
+//     to suggest prices. Shipping and delivery show in the shop at once.
+//   - Import LEBYCLE list: Diego picks the price list (.xlsx or .csv). It is
+//     read in the browser (js/shop-import.js), compared with the shop, and
+//     only what he ticks is sent. Costs that changed are always updated;
+//     prices only where he accepts the suggestion; codes no longer in the list
+//     are marked sold out only if he ticks them.
+let _spSettings = null;
+let _spPanel = null; // 'settings' | 'import' | null
+let _spDiff = null;
+
+async function loadShopSettings() {
+  try {
+    _spSettings = await shopAdmin({ action: 'settings' });
+  } catch (e) {
+    _spSettings = null;
+    showToast('Could not read the shop settings: ' + e.message);
+  }
+}
+
+const spNum = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
+
+function spSettingsPanel() {
+  const s = _spSettings || {};
+  const p = s.pricing ||
+    window.ShopImport?.DEFAULT_PRICING || { fx: 1.4352, minPrice: 4.95, bands: [] };
+  const inp = (id, val, label, extra = '') =>
+    `<label style="display:block"><span style="${SP_LABEL}">${label}</span><input class="inp" data-set="${id}" type="number" step="any" min="0" value="${esc(spNum(val))}" ${extra} style="width:100%;min-height:44px;padding:8px 12px;font-size:14px"></label>`;
+  const bands = (p.bands || [])
+    .map(
+      (b, i, all) => `<tr data-band>
+        <td style="padding:4px 6px 4px 0;font-size:13px;color:var(--mgray);white-space:nowrap">${i === 0 ? 'Cost under' : i === all.length - 1 ? 'Anything above' : 'Under'}</td>
+        <td style="padding:4px 6px">${i === all.length - 1 ? '<span style="font-size:13px;color:var(--mgray)">—</span>' : `<input class="inp" data-f="upTo" type="number" step="any" min="0" value="${esc(spNum(b.upTo))}" aria-label="Cost up to (AUD)" style="width:90px;min-height:40px;padding:6px 10px;font-size:13px">`}</td>
+        <td style="padding:4px 6px;font-size:13px;color:var(--mgray)">× </td>
+        <td style="padding:4px 0 4px 6px"><input class="inp" data-f="mult" type="number" step="any" min="1" value="${esc(spNum(b.mult))}" aria-label="Multiplier" style="width:80px;min-height:40px;padding:6px 10px;font-size:13px"></td>
+      </tr>`
+    )
+    .join('');
+  return `
+    <form data-sp-settings style="background:var(--white);border:1px solid var(--border);border-left:3px solid var(--blue);border-radius:12px;padding:16px" novalidate>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+        <div style="font-size:15px;font-weight:700;color:var(--navy)">Shop settings</div>
+        <button type="button" data-sp-close style="background:none;border:0;min-height:44px;font-size:13px;font-weight:700;color:var(--blue-text);cursor:pointer">Close</button>
+      </div>
+      ${s.migrated === false ? '<div style="background:var(--amber-lt);color:var(--amber-ink);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px">Run <code>scripts/shop-catalog-admin.sql</code> in Supabase first: there is nowhere to save these yet.</div>' : ''}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;align-items:start">
+        <fieldset style="border:1px solid var(--border-lt);border-radius:10px;padding:12px;display:grid;gap:10px;align-content:start;min-width:0">
+          <legend style="font-size:13px;font-weight:700;color:var(--navy);padding:0 4px">Shipping (AUD)</legend>
+          ${inp('shipFee', s.shipping?.fee, 'Fee per order')}
+          ${inp('shipFree', s.shipping?.freeOver, 'Free over (empty = never)')}
+        </fieldset>
+        <fieldset style="border:1px solid var(--border-lt);border-radius:10px;padding:12px;display:grid;gap:10px;align-content:start;min-width:0">
+          <legend style="font-size:13px;font-weight:700;color:var(--navy);padding:0 4px">Delivery (business days)</legend>
+          ${inp('dMin', s.delivery?.minDays, 'From', 'step="1"')}
+          ${inp('dMax', s.delivery?.maxDays, 'To', 'step="1"')}
+        </fieldset>
+        <fieldset style="border:1px solid var(--border-lt);border-radius:10px;padding:12px;display:grid;gap:10px;align-content:start;min-width:0">
+          <legend style="font-size:13px;font-weight:700;color:var(--navy);padding:0 4px">Pricing rules (for the import)</legend>
+          ${inp('fx', p.fx, 'Exchange rate (1 USD = ? AUD)')}
+          ${inp('minPrice', p.minPrice, 'Minimum price (AUD)')}
+          <table style="border-collapse:collapse"><tbody data-bands>${bands}</tbody></table>
+          <div data-sp-example style="font-size:12px;color:var(--mgray)"></div>
+        </fieldset>
+      </div>
+      <div style="font-size:12px;color:var(--mgray);margin-top:10px">Shipping and delivery show in the shop as soon as you save. Prices only change when you import a list and accept the suggestions.</div>
+      <button type="submit" style="margin-top:12px;background:var(--blue);color:#fff;border:none;border-radius:8px;padding:0 18px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer">Save settings</button>
+    </form>`;
+}
+
+function spReadRules(form) {
+  const v = (id) => form.querySelector(`[data-set="${id}"]`)?.value.trim() ?? '';
+  const bands = [...form.querySelectorAll('[data-band]')].map((row, i, all) => ({
+    upTo: i === all.length - 1 ? null : Number(row.querySelector('[data-f="upTo"]').value),
+    mult: Number(row.querySelector('[data-f="mult"]').value),
+  }));
+  return {
+    shipping: {
+      fee: v('shipFee') === '' ? 0 : Number(v('shipFee')),
+      freeOver: v('shipFree') === '' ? null : Number(v('shipFree')),
+    },
+    delivery:
+      v('dMin') === ''
+        ? null
+        : { minDays: Number(v('dMin')), maxDays: v('dMax') === '' ? null : Number(v('dMax')) },
+    pricing: { fx: Number(v('fx')), minPrice: Number(v('minPrice')), bands },
+  };
+}
+
+// A live example under the rules, so a typo in a multiplier is seen before saving.
+function spRulesExample(form) {
+  const out = form.querySelector('[data-sp-example]');
+  if (!out || !window.ShopImport) return;
+  const r = spReadRules(form).pricing;
+  const ex = [1, 5, 20, 60].map((usd) => {
+    const aud = window.ShopImport.costAud(usd, r);
+    return `US$${usd} → cost $${aud.toFixed(2)} → price $${(window.ShopImport.priceFor(aud, r) || 0).toFixed(2)}`;
+  });
+  out.innerHTML = ex.join('<br>');
+}
+
+async function spSaveSettings(form) {
+  const body = spReadRules(form);
+  const btn = form.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+    await shopAdmin({
+      action: 'settings-save',
+      ...(body.delivery ? body : { shipping: body.shipping, pricing: body.pricing }),
+    });
+    showToast('Settings saved');
+    await loadShopSettings();
+    renderShopProducts();
+  } catch (e) {
+    showToast(e.message);
+    btn.disabled = false;
+  }
+}
+
+// ── Import ──
+async function spReadList(file) {
+  if (!window.ShopImport) throw new Error('The importer did not load. Reload the page.');
+  const isCsv = /\.csv$/i.test(file.name);
+  const rows = isCsv
+    ? window.ShopImport.readCsv(await file.text())
+    : await window.ShopImport.readWorkbook(await file.arrayBuffer());
+  const rules = _spSettings?.pricing || window.ShopImport.DEFAULT_PRICING;
+  _spDiff = {
+    file: file.name,
+    ...window.ShopImport.diffCatalog(_spData?.products || [], rows, rules),
+  };
+  _spPanel = 'import';
+  renderShopProducts();
+}
+
+function spImportPanel() {
+  const d = _spDiff;
+  if (!d) return '';
+  const m = (n) => '$' + Number(n).toFixed(2);
+  const changed = d.changed
+    .map((c, i) => {
+      const marginNow = c.price - c.newCost;
+      const marginNew = c.suggested - c.newCost;
+      return `<tr>
+        <td style="padding:6px 8px 6px 0"><input type="checkbox" data-imp-price="${i}"${c.suggested && Math.abs(c.suggested - c.price) > 0.004 ? ' checked' : ''} aria-label="Use the suggested price for ${esc(c.sku)}" style="width:18px;height:18px"></td>
+        <td style="padding:6px 8px;font-size:13px;color:var(--navy)">${esc(c.product)}<div style="font-size:12px;color:var(--mgray)">${esc(c.option)} · <span style="font-family:ui-monospace,Menlo,monospace">${esc(c.sku)}</span></div></td>
+        <td style="padding:6px 8px;font-size:13px;text-align:right;white-space:nowrap">${c.oldCost === null ? '—' : m(c.oldCost)} → <strong>${m(c.newCost)}</strong></td>
+        <td style="padding:6px 8px;font-size:13px;text-align:right">${m(c.price)}<div style="font-size:11px;color:${marginNow < 0 ? 'var(--red-text)' : 'var(--mgray)'}">margin ${m(marginNow)}</div></td>
+        <td style="padding:6px 0 6px 8px;font-size:13px;text-align:right;font-weight:700;color:var(--navy)">${c.suggested ? m(c.suggested) : '—'}<div style="font-size:11px;font-weight:400;color:var(--mgray)">margin ${m(marginNew)}</div></td>
+      </tr>`;
+    })
+    .join('');
+  const missing = d.missing
+    .map(
+      (x, i) =>
+        `<label style="display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px;color:var(--navy)"><input type="checkbox" data-imp-out="${i}" style="width:18px;height:18px"> ${esc(x.product)} · ${esc(x.option)} <span style="font-family:ui-monospace,Menlo,monospace;color:var(--mgray);font-size:12px">${esc(x.sku)}</span>${x.stock === 0 ? ' <span style="color:var(--red-text)">(already sold out)</span>' : ''}</label>`
+    )
+    .join('');
+  const added = d.added
+    .slice(0, 60)
+    .map(
+      (a) =>
+        `<div style="font-size:13px;color:var(--navy);padding:3px 0">${esc(a.name || a.sku)} <span style="font-family:ui-monospace,Menlo,monospace;color:var(--mgray);font-size:12px">${esc(a.sku)}</span> · cost ${m(a.newCost)} · suggested ${a.suggested ? m(a.suggested) : '—'}</div>`
+    )
+    .join('');
+  const box =
+    'max-height:360px;overflow-y:auto;border:1px solid var(--border-lt);border-radius:10px;padding:8px 12px';
+  return `
+    <div data-sp-import style="background:var(--white);border:1px solid var(--border);border-left:3px solid var(--purple);border-radius:12px;padding:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div style="font-size:15px;font-weight:700;color:var(--navy)">Import: ${esc(d.file)}</div>
+        <button type="button" data-sp-close style="background:none;border:0;min-height:44px;font-size:13px;font-weight:700;color:var(--blue-text);cursor:pointer">Close</button>
+      </div>
+      <div style="font-size:13px;color:var(--gray);margin:4px 0 14px">${d.total} codes in the list · <strong>${d.changed.length}</strong> cost changes · <strong>${d.added.length}</strong> new codes · <strong>${d.missing.length}</strong> no longer in the list · ${d.same} unchanged</div>
+
+      ${
+        d.changed.length
+          ? `<div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:6px">Cost changes - the new cost is always saved; tick to also use the suggested price</div>
+             <div style="${box}"><table style="width:100%;border-collapse:collapse;min-width:560px"><thead><tr>
+               <th style="text-align:left;font-size:11px;color:var(--mgray);padding:0 8px 6px 0"><input type="checkbox" data-imp-all-price aria-label="Tick all suggested prices" style="width:18px;height:18px"></th>
+               <th style="text-align:left;font-size:11px;color:var(--mgray);padding:0 8px 6px;text-transform:uppercase;letter-spacing:0.06em">Product</th>
+               <th style="text-align:right;font-size:11px;color:var(--mgray);padding:0 8px 6px;text-transform:uppercase;letter-spacing:0.06em">Your cost</th>
+               <th style="text-align:right;font-size:11px;color:var(--mgray);padding:0 8px 6px;text-transform:uppercase;letter-spacing:0.06em">Price now</th>
+               <th style="text-align:right;font-size:11px;color:var(--mgray);padding:0 0 6px 8px;text-transform:uppercase;letter-spacing:0.06em">Suggested</th>
+             </tr></thead><tbody>${changed}</tbody></table></div>`
+          : '<div style="font-size:13px;color:var(--green-text)">No cost changed.</div>'
+      }
+
+      ${
+        d.missing.length
+          ? `<div style="font-size:13px;font-weight:700;color:var(--navy);margin:16px 0 6px">No longer in LEBYCLE's list - tick to mark sold out</div><div style="${box}">${missing}</div>`
+          : ''
+      }
+      ${
+        d.added.length
+          ? `<div style="font-size:13px;font-weight:700;color:var(--navy);margin:16px 0 6px">New codes in the list (${d.added.length}) - add them with "+ Add product" if you want to sell them</div><div style="${box}">${added}${d.added.length > 60 ? `<div style="font-size:12px;color:var(--mgray);padding-top:6px">...and ${d.added.length - 60} more</div>` : ''}</div>`
+          : ''
+      }
+      <button type="button" data-imp-apply style="margin-top:14px;background:var(--blue);color:#fff;border:none;border-radius:8px;padding:0 18px;min-height:44px;font-size:13px;font-weight:700;font-family:var(--sans);cursor:pointer"${d.changed.length || d.missing.length ? '' : ' disabled'}>Apply</button>
+    </div>`;
+}
+
+async function spApplyImport(panel) {
+  const d = _spDiff;
+  const updates = d.changed.map((c, i) => ({
+    sku: c.sku,
+    cost: c.newCost,
+    price:
+      panel.querySelector(`[data-imp-price="${i}"]`)?.checked && c.suggested ? c.suggested : null,
+  }));
+  const soldOut = d.missing
+    .filter((_, i) => panel.querySelector(`[data-imp-out="${i}"]`)?.checked)
+    .map((x) => x.sku);
+  const prices = updates.filter((u) => u.price !== null).length;
+  if (!updates.length && !soldOut.length) return showToast('Nothing ticked to apply.');
+  if (
+    !confirm(
+      `Apply the import?\n\n• ${updates.length} costs updated\n• ${prices} prices changed to the suggestion\n• ${soldOut.length} options marked sold out`
+    )
+  )
+    return;
+  const btn = panel.querySelector('[data-imp-apply]');
+  btn.disabled = true;
+  btn.textContent = 'Applying...';
+  try {
+    const r = await shopAdmin({ action: 'import-apply', updates, soldOut });
+    showToast(`Done: ${r.updated} options updated`);
+    _spDiff = null;
+    _spPanel = null;
+    await loadShopProducts();
+  } catch (e) {
+    showToast(e.message);
+    btn.disabled = false;
+    btn.textContent = 'Apply';
+  }
+}
+
+function wireShopSettingsAndImport() {
+  const list = document.getElementById('sp-list');
+  const bar = document.getElementById('sp-toolbar');
+  bar?.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-sp-settings-open]')) {
+      _spPanel = _spPanel === 'settings' ? null : 'settings';
+      if (_spPanel && !_spSettings) await loadShopSettings();
+      renderShopProducts();
+    }
+    if (e.target.closest('[data-sp-import-open]'))
+      document.getElementById('sp-import-file')?.click();
+  });
+  bar?.addEventListener('change', async (e) => {
+    if (e.target.id !== 'sp-import-file') return;
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    showToast('Reading ' + file.name + '...');
+    try {
+      if (!_spSettings) await loadShopSettings();
+      await spReadList(file);
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+  list?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-sp-close]')) {
+      _spPanel = null;
+      _spDiff = null;
+      renderShopProducts();
+      return;
+    }
+    const all = e.target.closest('[data-imp-all-price]');
+    if (all) {
+      document.querySelectorAll('[data-imp-price]').forEach((c) => (c.checked = all.checked));
+      return;
+    }
+    const apply = e.target.closest('[data-imp-apply]');
+    if (apply && !apply.disabled) spApplyImport(apply.closest('[data-sp-import]'));
+  });
+  list?.addEventListener('input', (e) => {
+    const form = e.target.closest('[data-sp-settings]');
+    if (form) spRulesExample(form);
+  });
+  list?.addEventListener('submit', (e) => {
+    const form = e.target.closest('[data-sp-settings]');
+    if (!form) return;
+    e.preventDefault();
+    spSaveSettings(form);
+  });
+}
+
 // ── PHOTOS ────────────────────────────────────────────────────────────────────
 // Every job photo in one place (api/_photo-gallery.js): by job, all together,
 // or only the ones on the website. "Select" works like a phone gallery - tap to
@@ -6640,8 +8732,11 @@ function photoDay(p) {
 
 function photoTile(p) {
   const picked = _photoSel?.has(p.key);
-  const img = p.url
-    ? `<img src="${esc(p.url)}" alt="${esc(PHOTO_KIND_LABEL[p.kind])} - ${esc(p.client_name || '')}" loading="lazy">`
+  // The 400px copy when there is one (api/_job-photos.js thumbPathOf): a grid
+  // of full photos is what put Supabase's transfer quota over the limit.
+  const src = p.thumb_url || p.url;
+  const img = src
+    ? `<img src="${esc(src)}" alt="${esc(PHOTO_KIND_LABEL[p.kind])} - ${esc(p.client_name || '')}" loading="lazy">`
     : '<span class="ph-tile-missing">Could not load this photo</span>';
   return `<button type="button" class="ph-tile${picked ? ' sel' : ''}" data-ph-key="${esc(p.key)}" aria-pressed="${picked ? 'true' : 'false'}">
     ${img}
@@ -6751,7 +8846,7 @@ function renderWebsiteView(list) {
         : 'Original no longer in Photos';
       return `<li class="ph-web-row">
         <span class="ph-web-pos">${i + 1}</span>
-        <img src="${esc(w.url)}" alt="" loading="lazy">
+        <img src="${esc(p?.thumb_url || w.url)}" alt="" loading="lazy">
         <div class="ph-web-who"><strong>${who}</strong><span>${meta}</span></div>
         <button type="button" class="ph-web-btn" data-ph-move="${esc(w.name)}" data-dir="-1" aria-label="Move up"${i === 0 ? ' disabled' : ''}>${PH_ICON.up}</button>
         <button type="button" class="ph-web-btn" data-ph-move="${esc(w.name)}" data-dir="1" aria-label="Move down"${i === n - 1 ? ' disabled' : ''}>${PH_ICON.down}</button>
@@ -6761,7 +8856,7 @@ function renderWebsiteView(list) {
     .join('');
   const preview = n
     ? `<div class="ph-web-preview">
-        <img src="${esc(_website[0].url)}" alt="First photo of the carousel">
+        <img src="${esc(_photos.find((x) => x.showcase_name === _website[0].name)?.thumb_url || _website[0].url)}" alt="First photo of the carousel">
         <span class="ph-web-preview-tag">Landing preview</span>
         <div class="ph-web-dots">${'<span></span>'.repeat(Math.min(n, 8))}</div>
       </div>`
@@ -6868,6 +8963,30 @@ function downloadPhotos(items) {
   if (ready.length > 1) showToast(`Downloading ${ready.length} photos`);
 }
 
+// What goes on the website is served to every visitor who scrolls to the
+// landing carousel, and Supabase egress is the plan's tightest limit. So each
+// photo is shrunk here first and the server publishes that
+// (api/_photo-gallery.js uploadToShowcase). null when it cannot be done - the
+// server then copies the original, which still works, just heavier.
+const WEBSITE_PHOTO_MAX_SIDE = 1200;
+async function websiteSizedPhoto(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const bitmap = await window.createImageBitmap(await r.blob());
+    const scale = Math.min(1, WEBSITE_PHOTO_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } catch (e) {
+    console.warn('[photos] no web-sized copy, the original will be published:', e.message);
+    return null;
+  }
+}
+
 async function featurePhotos(items) {
   const todo = items.filter(canPublish);
   const locked = items.filter((p) => !p.on_website && p.web_ok === false).length;
@@ -6875,20 +8994,40 @@ async function featurePhotos(items) {
     if (locked) showToast(PHOTO_NOT_ALLOWED);
     return;
   }
-  try {
-    const d = await photosApi('admin-photos-feature', { refs: todo.map((p) => p.ref) });
-    const skipped = locked ? ` · ${locked} skipped: the client did not allow it` : '';
-    showToast(
-      (d.failed?.length
-        ? `${d.done.length} on the website · ${d.failed.length} could not be copied`
-        : todo.length === 1
-          ? 'On the website ✓'
-          : `${todo.length} photos on the website ✓`) + skipped
-    );
-  } catch (e) {
-    showToast('Could not add to website: ' + e.message);
+  if (todo.length > 1) showToast(`Preparing ${todo.length} photos...`);
+  const done = [];
+  let failed = 0;
+  let lastError = '';
+  // A few per request: each web copy is a few hundred KB of base64, and Vercel
+  // refuses a request body over 4.5MB.
+  for (let i = 0; i < todo.length; i += 4) {
+    const chunk = todo.slice(i, i + 4);
+    const web = {};
+    for (const p of chunk) {
+      const b64 = p.url ? await websiteSizedPhoto(p.url) : null;
+      if (b64) web[p.ref] = b64;
+    }
+    try {
+      const d = await photosApi('admin-photos-feature', { refs: chunk.map((p) => p.ref), web });
+      done.push(...(d.done || []));
+      failed += d.failed?.length || 0;
+    } catch (e) {
+      lastError = e.message;
+      failed += chunk.length;
+    }
+  }
+  if (!done.length) {
+    showToast('Could not add to website: ' + (lastError || 'nothing was copied'));
     return;
   }
+  const skipped = locked ? ` · ${locked} skipped: the client did not allow it` : '';
+  showToast(
+    (failed
+      ? `${done.length} on the website · ${failed} could not be copied`
+      : todo.length === 1
+        ? 'On the website ✓'
+        : `${todo.length} photos on the website ✓`) + skipped
+  );
   _photoSel = null;
   await loadPhotos();
 }
@@ -7136,10 +9275,16 @@ async function deleteContact(id) {
 
 // ── INVENTORY / SPARE PARTS ────────────────────────────────────────────────────
 let inventoryData = [];
+// 'Tubes' is the category of the 61 Duro inner tubes seeded on 2026-10-22
+// (scripts/add-stock-movements-and-tube-seed.sql). Without it here they were
+// listed under General, and opening one in the edit modal left no option
+// selected - the browser then picks the first ('Brakes'), so saving any tube
+// silently moved it to Brakes.
 const PART_CATEGORIES = [
   'Brakes',
   'Drivetrain',
   'Wheels & Tyres',
+  'Tubes',
   'Cockpit',
   'Cables',
   'Suspension',
@@ -7153,17 +9298,129 @@ async function loadInventory() {
   tbody.innerHTML =
     '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--mgray)">Loading...</td></tr>';
 
-  const { data, error } = await sb.from('parts_inventory').select('*').order('name');
-  if (error) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--red-text)">Error: ${escapeHtml(error.message)}<br><small>Run the SQL migration first (see console)</small></td></tr>`;
-    console.log(
-      `SQL: CREATE TABLE parts_inventory (id uuid PRIMARY KEY, name text, category text, stock integer, min_stock integer, cost_price numeric, created_at timestamptz)`
-    );
+  let data;
+  // This month's usage comes alongside; if it fails the list still shows.
+  const summary = photosApi('admin-inventory-summary').catch((e) => {
+    console.warn('[inventory] month summary failed:', e.message);
+    return null;
+  });
+  try {
+    data = await photosApi('admin-inventory-list');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--red-text)">Error: ${escapeHtml(e.message)}</td></tr>`;
     return;
   }
 
   inventoryData = data || [];
   renderInventory();
+  renderInventoryMonth(await summary);
+  loadInventoryReorder();
+}
+
+// The repurchase report (item 6, 26-oct-2026): what to buy and when, worked
+// out on the server from the last 90 days of the stock history
+// (api/auth.js restockReport). Only what needs buying is listed; a quiet line
+// says so when nothing does.
+async function loadInventoryReorder() {
+  const box = document.getElementById('inv-reorder');
+  if (!box) return;
+  let r;
+  try {
+    r = await photosApi('admin-inventory-reorder');
+  } catch (e) {
+    box.innerHTML = `<div class="card" style="padding:14px 16px;font-size:13px;color:var(--red-text)">The restock report could not load: ${esc(e.message)}</div>`;
+    return;
+  }
+  const due = r.rows.filter((x) => x.status !== 'ok');
+  if (!due.length) {
+    box.innerHTML = `<div class="card" style="padding:14px 16px;border-left:4px solid var(--green);font-size:13px;color:var(--gray)"><strong style="color:var(--navy)">Restock:</strong> nothing to buy right now. ${r.units_used_90} part${r.units_used_90 === 1 ? '' : 's'} used in jobs in the last 90 days.</div>`;
+    return;
+  }
+  const chip = {
+    reorder: ['Reorder now', 'var(--red-lt)', 'var(--red-text)'],
+    soon: ['Soon', 'var(--amber-lt)', 'var(--amber-ink)'],
+  };
+  const summary = [
+    r.reorder ? `${r.reorder} to reorder now` : '',
+    r.soon ? `${r.soon} soon` : '',
+    r.est_cost ? `about ${anMoney(r.est_cost)} at cost` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  box.innerHTML = `<div class="card" style="padding:16px 18px;border-left:4px solid ${r.reorder ? 'var(--red)' : 'var(--amber)'}">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="font-size:15px;font-weight:700;color:var(--navy)">Restock</div>
+        <div style="font-size:13px;color:var(--navy);margin-top:2px">${esc(summary)}</div>
+        <div style="font-size:12px;color:var(--mgray);margin-top:4px;line-height:1.5">From the last 90 days of use. Reorder now = at the minimum or ${r.reorder_days} days of stock or less; soon = ${r.cover_days} days or less. Buy brings the stock to the minimum plus ${r.cover_days} days of use.</div>
+      </div>
+      <button type="button" id="inv-reorder-copy" style="min-height:44px;padding:0 16px;background:var(--white);color:var(--navy);border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--sans)">Copy order list</button>
+    </div>
+    <div class="tbl-scroll" style="overflow-x:auto;margin-top:12px">
+      <table class="tbl">
+        <thead><tr><th>Part</th><th>In stock</th><th>Used 30 / 90 days</th><th>Lasts</th><th>Buy</th><th>Est. cost</th><th>Status</th></tr></thead>
+        <tbody>${due
+          .map(
+            (x) => `<tr>
+          <td data-label="Part" style="font-weight:600;color:var(--navy)">${esc(x.name)}</td>
+          <td data-label="In stock"><span>${x.stock} <span style="color:var(--mgray);font-size:12px">(min ${x.min_stock})</span></span></td>
+          <td data-label="Used 30 / 90 days">${x.used_30} / ${x.used_90}</td>
+          <td data-label="Lasts">${x.days_left === null ? '<span style="color:var(--mgray)">no use yet</span>' : `${x.days_left} day${x.days_left === 1 ? '' : 's'}`}</td>
+          <td data-label="Buy" style="font-weight:700;color:var(--navy)">${x.suggested}</td>
+          <td data-label="Est. cost">${anMoney(x.est_cost)}</td>
+          <td data-label="Status"><span style="background:${chip[x.status][1]};color:${chip[x.status][2]};padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap">${chip[x.status][0]}</span></td>
+        </tr>`
+          )
+          .join('')}</tbody>
+      </table>
+    </div>
+  </div>`;
+  box.querySelector('#inv-reorder-copy').addEventListener('click', async () => {
+    const list = due
+      .filter((x) => x.suggested > 0)
+      .map((x) => `${x.name} x${x.suggested}`)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(list);
+      showToast('Order list copied');
+    } catch (e) {
+      showToast('Could not copy: ' + e.message);
+    }
+  });
+}
+
+// "Used this month" was a hardcoded $0 until 2026-10-24 ("updated from
+// bookings later" - it never was). Now: cost from each completed job's own
+// snapshot, units from the stock history, in Sydney's month.
+function renderInventoryMonth(s) {
+  const val = document.getElementById('inv-used-month');
+  const sub = document.getElementById('inv-used-sub');
+  if (!val || !sub) return;
+  if (!s) {
+    val.textContent = '—';
+    sub.textContent = 'could not load this month';
+    return;
+  }
+  val.textContent = anMoney(s.cost_used);
+  sub.textContent = `${s.units_used} part${s.units_used === 1 ? '' : 's'} in ${s.jobs_with_parts} job${s.jobs_with_parts === 1 ? '' : 's'} · at cost`;
+}
+
+// What is on the shelf, valued three ways - the Inventory KPIs and Finance's
+// Parts & stock card both read it from here. Every unit counts, inactive parts
+// included (they are still in the van). Client price and the margin in it only
+// cover parts that have a client price.
+function invStockValuation(parts) {
+  const priced = parts.filter((p) => p.sell_price !== null && p.sell_price !== undefined);
+  return {
+    cost: parts.reduce((s, p) => s + (Number(p.stock) || 0) * (Number(p.cost_price) || 0), 0),
+    sell: priced.reduce((s, p) => s + (Number(p.stock) || 0) * Number(p.sell_price), 0),
+    margin: priced.reduce(
+      (s, p) => s + (Number(p.stock) || 0) * (Number(p.sell_price) - (Number(p.cost_price) || 0)),
+      0
+    ),
+    units: parts.reduce((s, p) => s + (Number(p.stock) || 0), 0),
+    priced: priced.length,
+  };
 }
 
 function renderInventory() {
@@ -7173,14 +9430,22 @@ function renderInventory() {
   const firstOfMonth = new Date();
   firstOfMonth.setDate(1);
 
-  const totalParts = inventoryData.length;
-  const lowStock = inventoryData.filter((p) => p.stock <= p.min_stock).length;
-  const stockValue = inventoryData.reduce((s, p) => s + p.stock * (p.cost_price || 0), 0);
+  // Parts are deactivated, never deleted (their usage history feeds the
+  // repurchase study). `active` is undefined until the column exists - active.
+  const isActive = (p) => p.active !== false;
+  const activeParts = inventoryData.filter(isActive);
+  const totalParts = activeParts.length;
+  const lowStock = activeParts.filter((p) => p.stock <= p.min_stock).length;
+  const v = invStockValuation(inventoryData);
 
   document.getElementById('inv-total-parts').textContent = totalParts;
   document.getElementById('inv-low-stock').textContent = lowStock;
-  document.getElementById('inv-stock-value').textContent = anMoney(stockValue);
-  document.getElementById('inv-used-month').textContent = '$0'; // updated from bookings later
+  document.getElementById('inv-stock-value').textContent = anMoney(v.cost);
+  const stockSub = document.getElementById('inv-stock-sub');
+  if (stockSub)
+    stockSub.textContent = v.priced
+      ? `at cost · ${anMoney(v.sell)} at client price · ${anMoney(v.margin)} margin`
+      : 'at cost price';
 
   if (!inventoryData.length) {
     tbody.innerHTML = `<tr><td colspan="7"><div style="display:flex;flex-direction:column;align-items:center;padding:48px 24px;gap:10px">
@@ -7202,10 +9467,11 @@ function renderInventory() {
   }
 
   const byCat = {};
-  filtered.forEach((p) => {
+  filtered.filter(isActive).forEach((p) => {
     const cat = PART_CATEGORIES.includes(p.category) ? p.category : 'General';
     (byCat[cat] = byCat[cat] || []).push(p);
   });
+  const inactive = filtered.filter((p) => !isActive(p));
 
   function partRow(p) {
     const isLow = p.stock <= p.min_stock;
@@ -7224,28 +9490,55 @@ function renderInventory() {
         <div style="display:flex;gap:6px">
           <button data-action="adjust-stock" data-id="${p.id}" data-stock="${p.stock}" data-delta="-1" style="background:var(--off);border:1.5px solid var(--border);color:var(--navy);border-radius:6px;padding:3px 10px;font-size:15px;cursor:pointer;font-weight:700">−</button>
           <button data-action="adjust-stock" data-id="${p.id}" data-stock="${p.stock}" data-delta="1"  style="background:var(--off);border:1.5px solid var(--border);color:var(--navy);border-radius:6px;padding:3px 10px;font-size:15px;cursor:pointer;font-weight:700">+</button>
+          <button data-action="part-history" data-id="${p.id}" title="Stock history, restock and corrections" style="background:var(--white);border:1.5px solid var(--border);color:var(--navy);border-radius:6px;padding:3px 8px;font-size:13px;cursor:pointer">History</button>
           <button data-action="open-part-modal" data-id="${p.id}" style="background:var(--white);border:1.5px solid var(--border);color:var(--navy);border-radius:6px;padding:3px 8px;font-size:13px;cursor:pointer">Edit</button>
-          <button data-action="delete-part" data-id="${p.id}" style="background:var(--red-lt);border:1.5px solid var(--red-edge);color:var(--red-text);border-radius:6px;padding:3px 8px;font-size:13px;cursor:pointer">✕</button>
+          <button data-action="deactivate-part" data-id="${p.id}" title="Deactivate - hides it from the mechanics, keeps its history" aria-label="Deactivate ${escapeHtml(p.name)}" style="background:var(--red-lt);border:1.5px solid var(--red-edge);color:var(--red-text);border-radius:6px;padding:3px 8px;font-size:13px;cursor:pointer">✕</button>
         </div>
       </td>
     </tr>`;
   }
 
-  tbody.innerHTML = PART_CATEGORIES.filter((cat) => byCat[cat]?.length)
-    .map(
-      (cat) =>
-        `<tr><td colspan="7" style="background:var(--off);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mgray);padding:8px 12px">${cat}</td></tr>` +
-        byCat[cat].map(partRow).join('')
-    )
-    .join('');
+  function inactiveRow(p) {
+    return `<tr style="opacity:.6">
+      <td data-label="Part" style="font-weight:600;color:var(--gray)">${escapeHtml(p.name)}</td>
+      <td data-label="Stock" style="font-weight:700;font-size:15px;color:var(--gray)">${p.stock}</td>
+      <td data-label="Min" style="color:var(--mgray)">${p.min_stock}</td>
+      <td data-label="Cost">$${parseFloat(p.cost_price || 0).toFixed(2)}</td>
+      <td data-label="Client price" style="color:var(--gray)">${p.sell_price !== null && p.sell_price !== undefined ? '$' + parseFloat(p.sell_price).toFixed(2) : '—'}</td>
+      <td data-label="Status"><span style="font-size:11px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--surface);color:var(--gray);border:1px solid var(--border)">Inactive</span></td>
+      <td data-label="Actions">
+        <div style="display:flex;gap:6px">
+          <button data-action="part-history" data-id="${p.id}" style="background:var(--white);border:1.5px solid var(--border);color:var(--navy);border-radius:6px;padding:3px 8px;font-size:13px;cursor:pointer">History</button>
+          <button data-action="reactivate-part" data-id="${p.id}" style="background:var(--white);border:1.5px solid var(--border);color:var(--navy);border-radius:6px;padding:3px 10px;font-size:13px;font-weight:600;cursor:pointer">Reactivate</button>
+        </div>
+      </td>
+    </tr>`;
+  }
+
+  tbody.innerHTML =
+    PART_CATEGORIES.filter((cat) => byCat[cat]?.length)
+      .map(
+        (cat) =>
+          `<tr><td colspan="7" style="background:var(--off);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mgray);padding:8px 12px">${cat}</td></tr>` +
+          byCat[cat].map(partRow).join('')
+      )
+      .join('') +
+    (inactive.length
+      ? `<tr><td colspan="7" style="background:var(--off);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--mgray);padding:8px 12px">Inactive · hidden from mechanics, history kept</td></tr>` +
+        inactive.map(inactiveRow).join('')
+      : '');
 }
 
-async function adjustStock(id, current, delta) {
-  const newStock = Math.max(0, current + delta);
-  await sb.from('parts_inventory').update({ stock: newStock }).eq('id', id);
-  const part = inventoryData.find((p) => p.id === id);
-  if (part) part.stock = newStock;
-  renderInventory();
+async function adjustStock(id, _current, delta) {
+  // Goes through the ledger (admin-inventory-adjust -> adjust_part_stock), so the
+  // change is auditable and clamped at 0 server-side. Reload to show the truth.
+  try {
+    await photosApi('admin-inventory-adjust', { id, delta });
+  } catch (e) {
+    showToast('Could not update stock: ' + e.message);
+    return;
+  }
+  await loadInventory();
 }
 
 function openPartModal(id) {
@@ -7306,14 +9599,10 @@ async function savePart(id) {
     cost_price: cost,
     sell_price: sell,
   };
-  let error;
-  if (id) {
-    ({ error } = await sb.from('parts_inventory').update(payload).eq('id', id));
-  } else {
-    ({ error } = await sb.from('parts_inventory').insert(payload));
-  }
-  if (error) {
-    showToast('Save failed: ' + error.message);
+  try {
+    await photosApi('admin-inventory-upsert', { ...(id ? { id } : {}), ...payload });
+  } catch (e) {
+    showToast('Save failed: ' + e.message);
     return;
   }
   document.getElementById('part-modal').remove();
@@ -7321,11 +9610,202 @@ async function savePart(id) {
   loadInventory();
 }
 
-async function deletePart(id) {
-  if (!confirm('Delete this part from inventory?')) return;
-  await sb.from('parts_inventory').delete().eq('id', id);
-  showToast('Part removed');
+// Parts are never deleted: their usage history is what a repurchase study is
+// built on (Diego, 23-oct-2026). Deactivating hides a part from the mechanics
+// and keeps its stock and every movement; reactivating brings it back.
+async function setPartActive(id, active) {
+  if (
+    !active &&
+    !confirm(
+      "Deactivate this part?\n\nIt disappears from the mechanics' lists. Its stock and its whole usage history are kept, and you can reactivate it any time."
+    )
+  )
+    return;
+  try {
+    await photosApi('admin-inventory-active', { id, active });
+  } catch (e) {
+    showToast((active ? 'Could not reactivate: ' : 'Could not deactivate: ') + e.message);
+    return;
+  }
+  showToast(active ? 'Part reactivated' : 'Part deactivated · history kept');
   loadInventory();
+}
+
+// ── Part history: restock, correct with a reason, and every movement ──────────
+// The history is what a repurchase study is built on (Diego, 23-oct-2026), so
+// a correction outside a job has to say why (damaged, lost, miscounted).
+const MOVE_LABEL = {
+  job_used: {
+    label: 'Used in job',
+    bg: 'var(--red-lt)',
+    fg: 'var(--red-text)',
+    what: 'Used in a job',
+  },
+  job_reverted: {
+    label: 'Returned',
+    bg: 'var(--green-lt)',
+    fg: 'var(--green-ink)',
+    what: 'Returned to stock',
+  },
+  restock: {
+    label: 'Restock',
+    bg: 'var(--blue-lt)',
+    fg: 'var(--blue-text)',
+    what: 'Added to stock',
+  },
+  adjustment: {
+    label: 'Correction',
+    bg: 'var(--amber-lt)',
+    fg: 'var(--amber-ink)',
+    what: 'Stock corrected',
+  },
+  initial: {
+    label: 'Starting stock',
+    bg: 'var(--surface)',
+    fg: 'var(--gray)',
+    what: 'Loaded into inventory',
+  },
+};
+
+function moveRow(m) {
+  const t = MOVE_LABEL[m.reason] || { label: m.reason, bg: 'var(--surface)', fg: 'var(--gray)' };
+  const when = new Date(m.at).toLocaleString('en-AU', {
+    timeZone: 'Australia/Sydney',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  const what = m.job
+    ? [m.job.client_name || 'Job', m.job.service_name, m.job.date].filter(Boolean).join(' · ')
+    : m.note || t.what || t.label;
+  const meta = [when, m.by ? `by ${m.by}` : '', m.job && m.note ? m.note : '']
+    .filter(Boolean)
+    .join(' · ');
+  return `<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border-lt)">
+    <span style="flex-shrink:0;font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;background:${t.bg};color:${t.fg}">${escapeHtml(t.label)}</span>
+    <div style="flex:1;min-width:0">
+      <div style="font-size:13px;font-weight:600;color:var(--navy);overflow-wrap:anywhere">${escapeHtml(what)}</div>
+      <div style="font-size:12px;color:var(--gray);margin-top:2px;overflow-wrap:anywhere">${escapeHtml(meta)}</div>
+    </div>
+    <div style="flex-shrink:0;font-size:15px;font-weight:700;color:${m.delta < 0 ? 'var(--red-text)' : 'var(--green-ink)'}">${m.delta > 0 ? '+' : ''}${Number(m.delta)}</div>
+  </div>`;
+}
+
+async function openPartHistory(id) {
+  const p = inventoryData.find((x) => x.id === id);
+  if (!p) return;
+  document.getElementById('invh-modal')?.remove();
+  const inactive = p.active === false;
+  const lbl =
+    'font-size:11px;font-weight:600;color:var(--mgray);margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em';
+  const btn = (bg, fg, border) =>
+    `min-height:44px;background:${bg};color:${fg};border:${border};border-radius:8px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:var(--sans)`;
+  const modal = document.createElement('div');
+  modal.id = 'invh-modal';
+  modal.style.cssText =
+    'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px';
+  modal.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="invh-title" style="background:var(--white);border-radius:16px;width:100%;max-width:560px;max-height:calc(100vh - 40px);display:flex;flex-direction:column;box-shadow:0 4px 24px rgba(0,0,0,0.12)">
+    <div style="display:flex;align-items:flex-start;gap:12px;padding:20px 20px 12px">
+      <div style="flex:1;min-width:0">
+        <div id="invh-title" style="font-size:15px;font-weight:700;color:var(--navy);overflow-wrap:anywhere">${escapeHtml(p.name)}</div>
+        <div style="font-size:12px;color:var(--gray);margin-top:2px">In stock: <strong style="color:var(--navy)">${Number(p.stock)}</strong> · minimum ${Number(p.min_stock)}${inactive ? ' · inactive' : ''}</div>
+      </div>
+      <button data-action="close-part-history" aria-label="Close" style="width:44px;height:44px;flex-shrink:0;background:none;border:none;font-size:20px;color:var(--gray);cursor:pointer">✕</button>
+    </div>
+    <div style="overflow-y:auto;padding:0 20px 20px">
+      ${
+        inactive
+          ? `<div style="font-size:13px;color:var(--gray);background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:16px">This part is inactive. Reactivate it to change its stock - its history stays below either way.</div>`
+          : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px">
+        <div style="border:1px solid var(--border);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+          <div style="${lbl}">Restock</div>
+          <input class="inp" id="invh-restock-qty" type="number" min="1" step="1" placeholder="How many" aria-label="How many to add">
+          <input class="inp" id="invh-restock-note" maxlength="200" placeholder="Supplier / invoice (optional)" aria-label="Restock note">
+          <button data-action="part-restock" data-id="${p.id}" style="${btn('var(--blue)', 'var(--white)', 'none')}">Add to stock</button>
+        </div>
+        <div style="border:1px solid var(--border);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+          <div style="${lbl}">Correct stock</div>
+          <input class="inp" id="invh-adjust-qty" type="number" min="1" step="1" placeholder="How many" aria-label="How many to correct">
+          <input class="inp" id="invh-adjust-note" maxlength="200" placeholder="Why? Damaged, lost, miscount..." aria-label="Reason for the correction">
+          <div style="display:flex;gap:8px">
+            <button data-action="part-adjust" data-id="${p.id}" data-sign="-1" style="flex:1;${btn('var(--white)', 'var(--red-text)', '1.5px solid var(--red-edge)')}">− Remove</button>
+            <button data-action="part-adjust" data-id="${p.id}" data-sign="1" style="flex:1;${btn('var(--white)', 'var(--navy)', '1.5px solid var(--border)')}">+ Add</button>
+          </div>
+        </div>
+      </div>`
+      }
+      <div style="${lbl}">History</div>
+      <div id="invh-list"><div style="padding:24px 0;text-align:center;font-size:13px;color:var(--mgray)">Loading...</div></div>
+    </div>
+  </div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.remove();
+  });
+  modal.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') modal.remove();
+  });
+  modal.querySelector('[data-action="close-part-history"]').focus();
+
+  const list = modal.querySelector('#invh-list');
+  try {
+    const { movements = [] } = await photosApi('admin-inventory-history', { id });
+    list.innerHTML = movements.length
+      ? movements.map(moveRow).join('')
+      : '<div style="padding:24px 0;text-align:center;font-size:13px;color:var(--mgray)">No movements yet</div>';
+  } catch (e) {
+    list.innerHTML = `<div style="padding:24px 0;text-align:center;font-size:13px;color:var(--red-text)">Could not load the history: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function partStockMove(id, kind, sign) {
+  const modal = document.getElementById('invh-modal');
+  const qtyEl = document.getElementById(
+    kind === 'restock' ? 'invh-restock-qty' : 'invh-adjust-qty'
+  );
+  const noteEl = document.getElementById(
+    kind === 'restock' ? 'invh-restock-note' : 'invh-adjust-note'
+  );
+  const qty = parseInt(qtyEl?.value, 10);
+  const note = (noteEl?.value || '').trim();
+  if (!Number.isFinite(qty) || qty < 1) {
+    showToast('Enter how many');
+    qtyEl?.focus();
+    return;
+  }
+  if (kind === 'adjust' && !note) {
+    showToast('Say why - damaged, lost, miscount...');
+    noteEl?.focus();
+    return;
+  }
+  const buttons = modal ? [...modal.querySelectorAll('button')] : [];
+  buttons.forEach((b) => {
+    b.disabled = true;
+    b.style.opacity = '0.5';
+    b.style.cursor = 'not-allowed';
+  });
+  try {
+    const d =
+      kind === 'restock'
+        ? await photosApi('admin-inventory-restock', { id, qty, note })
+        : await photosApi('admin-inventory-adjust', { id, delta: sign * qty, note });
+    showToast(
+      `Stock now ${d.new_stock}` +
+        (note && d.note_kept === false ? ' · the note was not saved (run the notes SQL)' : '')
+    );
+  } catch (e) {
+    showToast('Could not update stock: ' + e.message);
+    buttons.forEach((b) => {
+      b.disabled = false;
+      b.style.opacity = '';
+      b.style.cursor = '';
+    });
+    return;
+  }
+  await loadInventory();
+  openPartHistory(id);
 }
 
 // ── SERVICES & PRICES ───────────────────────────────────────────────────────
@@ -7436,10 +9916,12 @@ function renderServices() {
   }
 
   function svcRow(s) {
+    // Same "Hidden" badge as a shop product taken off the shop.
+    const hidden = s.active === false;
     return `<tr>
-      <td data-label="Service" style="font-weight:600;color:var(--navy)">${escapeHtml(s.name)}</td>
+      <td data-label="Service" style="font-weight:600;color:var(--navy)">${escapeHtml(s.name)}${hidden ? ' <span style="background:var(--border-lt);color:var(--gray);font-size:11px;font-weight:600;padding:3px 10px;border-radius:20px;margin-left:6px;white-space:nowrap">Hidden</span>' : ''}</td>
       <td data-label="Category" style="color:var(--mgray)">${escapeHtml(s.category || '')}</td>
-      <td data-label="Price" style="font-weight:700;font-size:15px;color:var(--blue-text)">$${parseFloat(s.price || 0).toFixed(0)}</td>
+      <td data-label="Price" style="font-weight:700;font-size:15px;color:${hidden ? 'var(--mgray)' : 'var(--blue-text)'}">$${parseFloat(s.price || 0).toFixed(0)}</td>
       <td data-label="Duration" style="color:var(--mgray)">${durationLabel(s)}</td>
       <td data-label="Actions">
         <div style="display:flex;gap:6px">
@@ -7484,6 +9966,10 @@ function openServiceModal(id) {
       </div>
       <div><div style="font-size:11px;font-weight:600;color:var(--mgray);margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em">Description</div>
         <input class="inp" id="sm-desc" value="${s?.description ? escapeHtml(s.description) : ''}" placeholder="Shown to clients when booking" aria-label="Description"></div>
+      <div>
+        <label style="display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--navy);cursor:pointer"><input type="checkbox" id="sm-active"${s?.active === false ? '' : ' checked'} style="width:20px;height:20px"> Visible to clients</label>
+        <div style="font-size:12px;color:var(--mgray);line-height:1.4">Untick to hide it from booking, the price lists and the chatbot. Nothing is deleted - tick it again to bring it back.</div>
+      </div>
     </div>
     <div style="display:flex;gap:10px;margin-top:20px">
       <button data-action="close-service-modal" style="flex:1;background:var(--off);border:1.5px solid var(--border);color:var(--navy);border-radius:8px;padding:10px;font-size:13px;font-weight:600;cursor:pointer;font-family:var(--sans)">Cancel</button>
@@ -7501,6 +9987,7 @@ async function saveService(id) {
   const dminRaw = document.getElementById('sm-dmin')?.value;
   const dmaxRaw = document.getElementById('sm-dmax')?.value;
   const description = document.getElementById('sm-desc')?.value?.trim();
+  const active = document.getElementById('sm-active')?.checked ?? true;
 
   if (!name) {
     showToast('Service name is required');
@@ -7532,6 +10019,7 @@ async function saveService(id) {
       duration_min: dminRaw === '' ? null : parseInt(dminRaw),
       duration_max: dmaxRaw === '' ? null : parseInt(dmaxRaw),
       description: description || null,
+      active,
     }),
   });
   const result = await resp.json();
@@ -7546,7 +10034,11 @@ async function saveService(id) {
 
 async function deleteService(id) {
   const s = servicesData.find((x) => x.id === id);
-  if (!confirm(`Delete "${s?.name || 'this service'}"? It will disappear from booking everywhere.`))
+  if (
+    !confirm(
+      `Delete "${s?.name || 'this service'}" for good?\n\nIt disappears from booking everywhere and cannot be brought back.\nTo take it off the app without losing it, open Edit and untick "Visible to clients" instead.`
+    )
+  )
     return;
 
   const {
@@ -7648,6 +10140,35 @@ function fitMonthGrid() {
   if (!grid || !monthGrid || calView !== 'month') return;
   const available = window.innerHeight - grid.getBoundingClientRect().top - 24;
   grid.style.height = Math.max(available, 320) + 'px';
+}
+
+// Service name -> its longest duration in minutes, for the finish time the
+// calendar and the booking detail show (Diego, 26-oct-2026). Loaded once; a
+// failed load just means no finish times, never a broken calendar or a booking
+// detail that will not open.
+let _serviceDurations = null;
+async function serviceDurations() {
+  if (_serviceDurations) return _serviceDurations;
+  try {
+    const { data, error } = await sb.from('services').select('name,duration_max');
+    if (error) throw new Error(error.message);
+    _serviceDurations = new Map((data || []).map((s) => [s.name, s.duration_max]));
+    return _serviceDurations;
+  } catch (e) {
+    console.error('[admin] service durations unavailable:', e.message);
+    return new Map();
+  }
+}
+
+// "13:00:00" + 240 -> "13:00-17:00". Just the start when the duration is
+// unknown (a renamed service, a legacy row).
+function jobTimeRange(time, durationMax) {
+  const m = String(time || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return time || '';
+  const start = `${m[1].padStart(2, '0')}:${m[2]}`;
+  if (!(Number(durationMax) > 0)) return start;
+  const end = Number(m[1]) * 60 + Number(m[2]) + Number(durationMax);
+  return `${start}-${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
 }
 
 async function loadCalendar() {
@@ -7814,6 +10335,7 @@ async function loadCalendar() {
       .lte('date', dateTo)
       .order('time_slot'),
   ]);
+  const durations = await serviceDurations();
 
   const jobs = bookings || [];
   const blockRows = blocks || [];
@@ -7880,7 +10402,7 @@ async function loadCalendar() {
                   // client_name primero, igual que la vista de mes: una
                   // reserva telefonica no tiene perfil.
                   const name = (j.client_name || j.profiles?.full_name)?.split(' ')[0] || 'Client';
-                  const time = j.scheduled_time || '';
+                  const time = jobTimeRange(j.scheduled_time, durations.get(j.service_name));
                   const van = j.van_number || 1;
                   return `<div style="background:${stBg[st] || 'var(--border-lt)'};border-left:3px solid ${stColors[st] || 'var(--gray)'};border-radius:6px;padding:6px 8px;cursor:pointer" data-action="view-booking" data-id="${j.id}">
               <div style="font-size:11px;font-weight:700;color:${stColors[st] || 'var(--gray)'}">${time}</div>
@@ -8679,13 +11201,53 @@ function safeImageUpload(file) {
   return { ok: true, ext, contentType: ALLOWED[ext] };
 }
 
+// Achica la foto antes de subirla. Una foto de perfil se muestra a 120px de
+// lado, y hasta el 2026-10-02 se subia tal cual salia del telefono: habia una
+// de 1.9 MB en el bucket publico, y la landing la bajaba ENTERA en cada visita.
+// Eso solo gasto 6.4 GB de transferencia en un ciclo - el 128% de la cuota del
+// plan - y puso al proyecto entero en periodo de gracia. Medido en produccion
+// el 2026-10-02: 1.88 MB por visita, 3481 visitas para gastar los 6.4 GB, que
+// es el trafico normal de un mes.
+//
+// 600px de lado alcanza para una pantalla retina al doble de tamano, y deja la
+// foto en unos 60 KB: treinta veces menos.
+const PHOTO_MAX_SIDE = 600;
+const PHOTO_QUALITY = 0.82;
+
+async function shrinkPhoto(file) {
+  // Si algo falla - un formato que el navegador no decodifica, un canvas
+  // bloqueado - se sube el original. Una foto grande es un problema de costo;
+  // una foto que no se sube es un mecanico sin cara en la web.
+  try {
+    // window. delante: admin.js es un script clasico y el linter no tiene
+    // createImageBitmap entre sus globales, aunque todo navegador actual lo trae.
+    const bitmap = await window.createImageBitmap(file);
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 200 * 1024) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', PHOTO_QUALITY));
+    // Si el resultado no es mas chico, no vale la pena perder calidad.
+    return blob && blob.size < file.size ? blob : null;
+  } catch {
+    return null;
+  }
+}
+
 async function uploadMechanicPhoto(file, contactId) {
   const kind = safeImageUpload(file);
   if (!kind.ok) throw new Error(kind.reason);
-  const path = `profiles/${contactId || 'new'}_${Date.now()}.${kind.ext}`;
+  const smaller = await shrinkPhoto(file);
+  const body = smaller || file;
+  const ext = smaller ? 'jpg' : kind.ext;
+  const contentType = smaller ? 'image/jpeg' : kind.contentType;
+  const path = `profiles/${contactId || 'new'}_${Date.now()}.${ext}`;
   const { error } = await sb.storage
     .from('job-photos')
-    .upload(path, file, { upsert: true, contentType: kind.contentType });
+    .upload(path, body, { upsert: true, contentType });
   if (error) throw error;
   const { data: urlData } = sb.storage.from('job-photos').getPublicUrl(path);
   return urlData?.publicUrl || null;
@@ -8786,14 +11348,13 @@ async function loadMechanicProfiles() {
       return `
     <div class="card" style="padding:0;overflow:hidden;width:300px;position:relative">
       ${roleTag}
-      <div style="height:90px;width:100%;overflow:hidden;background:var(--blue-lt)">
-        <img src="images/mechanic-working.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block">
-      </div>
+      <div style="height:90px;width:100%;background:var(--blue-lt)"></div>
       <div style="display:flex;justify-content:center;margin-top:-40px">${avatarHTML}</div>
       <div style="text-align:center;padding:10px 20px 0">
         <div style="font-size:15px;font-weight:700;color:var(--navy)">${esc(name)}</div>
         <div style="font-size:13px;color:var(--mgray);margin-top:2px">Dr. Bike Mobile Mechanic</div>
         <div style="font-size:13px;color:var(--gray);margin-top:8px;min-height:20px">${esc(c.bio) || '<span style="color:var(--mgray);font-style:italic">No bio yet — add one so clients feel confident.</span>'}</div>
+        ${mechBioTranslationsHTML(c)}
       </div>
       <div style="display:flex;justify-content:center;gap:24px;padding:14px 20px;margin-top:8px;border-top:1px solid var(--border)">
         <div style="text-align:center"><div style="font-weight:800;font-size:15px;color:var(--navy)">${jobs.length}</div><div style="font-size:11px;color:var(--mgray)">Jobs done</div></div>
@@ -8808,7 +11369,26 @@ async function loadMechanicProfiles() {
     .join('');
 }
 
+// What the clients reading in Spanish and Chinese see. Nothing at all until
+// scripts/add-mechanic-bio-translations.sql has been run (no bio_es column):
+// a "not translated" warning there would ask Diego for something this screen
+// cannot do.
+function mechBioTranslationsHTML(c) {
+  if (!c.bio || !('bio_es' in c)) return '';
+  if (!c.bio_es || !c.bio_zh) {
+    return '<div style="font-size:12px;color:var(--amber-ink);margin-top:6px">Not translated yet - open Edit profile and save to translate it</div>';
+  }
+  const row = (label, text) =>
+    `<div style="font-size:12px;color:var(--mgray);margin-top:6px;line-height:1.4"><span style="font-weight:700">${label}</span> ${esc(text)}</div>`;
+  return row('ES', c.bio_es) + row('中文', c.bio_zh);
+}
+
+// The row as the modal loaded it: saveMechProfile compares against it to know
+// whether the English bio changed, and whether the translation columns exist.
+let _mechProfileLoaded = null;
+
 function openMechProfileModal(id) {
+  _mechProfileLoaded = null;
   sb.from('escalation_contacts')
     .select('*')
     .eq('id', id)
@@ -8819,6 +11399,7 @@ function openMechProfileModal(id) {
         return;
       }
       _pendingCroppedPhotoBlob = null;
+      _mechProfileLoaded = c;
       document.getElementById('mech-profile-modal-id').value = c.id;
       document.getElementById('mech-profile-modal-name').value = [c.first_name, c.last_name]
         .filter(Boolean)
@@ -8875,10 +11456,18 @@ async function saveMechProfile() {
     }
   }
 
-  const { error } = await sb
-    .from('escalation_contacts')
-    .update({ first_name, last_name, photo_url, bio: bio || null, van_number })
-    .eq('id', id);
+  const loaded = _mechProfileLoaded && _mechProfileLoaded.id === id ? _mechProfileLoaded : null;
+  const canTranslate = !!loaded && 'bio_es' in loaded;
+  const bioChanged = !loaded || (loaded.bio || '') !== bio;
+  const update = { first_name, last_name, photo_url, bio: bio || null, van_number };
+  // A new English bio clears the old translations in the same write, so no
+  // page ever shows the Spanish of a bio that no longer exists - while the new
+  // translation is on its way, Spanish and Chinese readers get the English.
+  if (canTranslate && bioChanged) {
+    update.bio_es = null;
+    update.bio_zh = null;
+  }
+  const { error } = await sb.from('escalation_contacts').update(update).eq('id', id);
 
   if (error) {
     showToast('Save failed: ' + error.message);
@@ -8886,7 +11475,38 @@ async function saveMechProfile() {
   }
   _pendingCroppedPhotoBlob = null;
   closeMechProfileModal();
+  // Also when the bio did not change but was never translated: that is how a
+  // bio written before the translation existed gets its Spanish and Chinese.
+  if (canTranslate && bio && (bioChanged || !loaded.bio_es || !loaded.bio_zh)) {
+    showToast('Mechanic profile updated ✓ - translating the bio…');
+    loadMechanicProfiles();
+    translateMechBio(id);
+    return;
+  }
   showToast('Mechanic profile updated ✓');
+  loadMechanicProfiles();
+}
+
+// The server translates the bio that is saved in the database (not this
+// form's text) and stores it in bio_es / bio_zh - see handleAdminTranslateBio.
+async function translateMechBio(id) {
+  try {
+    const {
+      data: { session },
+    } = await sb.auth.getSession();
+    if (!session) throw new Error('admin session expired - sign in again');
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'admin-translate-bio', access_token: session.access_token, contact_id: id }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.message || data.error || 'HTTP ' + resp.status);
+    showToast('Bio translated to Spanish and Chinese ✓');
+  } catch (e) {
+    console.error('[translate-bio]', e);
+    showToast('Profile saved, but the bio translation failed: ' + e.message);
+  }
   loadMechanicProfiles();
 }
 
@@ -9429,6 +12049,6 @@ byId('gcal-connect-btn').addEventListener('click', async (e) => {
   } catch (err) {
     btn.disabled = false;
     btn.textContent = original;
-    showToast('Google Calendar: ' + err.message);
+    showToast('Google: ' + err.message);
   }
 });

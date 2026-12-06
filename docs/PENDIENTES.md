@@ -481,6 +481,13 @@ fragmento completo, el ingles sigue siendo la fuente), separado de
 entre si (cada post linkea a los otros 4 desde su seccion "More from Dr.
 Bike Sydney").
 
+**Reemplazado 2026-11-05 (`feat/blog-redesign`):** `translate-blog-posts.mjs` y
+`add-blog-area-links.mjs` ya no existen. `scripts/build-blog.mjs` arma las 18
+páginas del blog (5 posts + indice `/blog`, x 3 idiomas) desde
+`scripts/blog-posts/<slug>.htm` (solo el cuerpo en ingles) + POSTS/UI/DICT.
+`blog/`, `es/blog/` y `zh/blog/` son SALIDA: `npm run blog:build` despues de
+cualquier cambio, y `npm run check` falla si alguien las edita a mano.
+
 **Encontrado de pasada, arreglado aparte:** `best-bikes-for-sydney-commuting-2026.html`
 tenia el `<style>` entero con llaves dobles (`*{{box-sizing...}}`, resto de
 un template que nunca se compilo) - el CSS nunca se aplicaba, la pagina
@@ -5305,7 +5312,7 @@ y 23.4 tambien - no hace falta repetir la prueba dos veces.
 | 5.1 | ~~Sin paginacion en admin/mechanic/client...~~ **CERRADO.** Admin ya la tenia (doc desactualizado); mechanic/client avisan si tocan su tope en vez de paginar (PR #272) | Codigo |
 | 15.2 | ~~Si falla el PDF de la factura...~~ **CERRADO.** Avisa a Diego por WhatsApp (PR #265) | Codigo |
 | 14.2 | ~~El mensaje de error de "inicia sesion" no esta traducido...~~ **CERRADO** (PR #263) | Codigo, chico |
-| 14.3 | Nadie le aviso a Thais que se le devolvio el dinero (puede que ya se haya hecho) | **Sigue pendiente - es de Diego, no de codigo.** WhatsApp |
+| 14.3 | ~~Nadie le aviso a Thais que se le devolvio el dinero~~ **CERRADO.** Diego le aviso el 10-ago (verificado en el inventario del 22-oct, `CONTEXT.md`) | Diego |
 
 **Prioridad Baja — diseno, deuda tecnica, contenido:**
 
@@ -5788,6 +5795,24 @@ Lo delicado no fue borrar sino no dejar 404s:
 copia entre si. Dejan de ser un problema de escala, pero necesitan
 contenido local de verdad - y eso depende de que Diego este en Sydney
 (primera semana de noviembre 2026), no de codigo.
+
+**24-oct-2026: el generador no se habia enterado.** Este punto, el 7 de la
+auditoria (consent, 178d06de) y el rename a "visit & diagnosis fee"
+(485ddaab) se hicieron sobre las paginas, no sobre
+`scripts/generate-suburb-pages.mjs`. Correrlo volvia a escribir las 20
+(45 archivos nuevos), sacaba el consent de GA, devolvia "call-out fee",
+apuntaba los vecinos a URLs que son 301 y agregaba 45 URLs al sitemap.
+Arreglado en `fix/suburb-generator-matches-committed`: genera solo las 5,
+los vecinos retirados se resuelven leyendo `vercel.json` (no una copia de
+las redirecciones) y el `lastmod` del sitemap ya no se pisa con la fecha
+del dia en cada corrida. Verificado: las 15 paginas y `sitemap.xml` salen
+con el mismo hash de blob que `main`. Es la segunda vez que el generador
+se separa de lo commiteado (la primera, los tokens, mas arriba), asi que
+ahora es un check: `npm run check` corre `generate-suburb-pages.mjs --check`
+(tambien `npm run suburbs:check`), que regenera en memoria sin escribir ni
+llamar a Supabase - toma los precios de la primera pagina commiteada - y
+falla nombrando cada archivo que no coincide. Un `lastmod` editado a mano
+pasa a proposito: se lee de ese mismo archivo.
 ## 30. Parramatta: el paso de la direccion seguia siendo un callejon (25-ago-2026)
 
 Diego probo Parramatta desde el celular y desde la landing. Salia el panel
@@ -12040,3 +12065,166 @@ Arreglado en los dos lados, a proposito:
 
 El servidor es el arreglo de fondo; el del cliente evita que el caso comun
 llegue a pedirlo.
+
+---
+
+## 112. Dependencias de octubre: Stripe 23 frenado, Sentry mandaba el cuerpo de las requests (05-oct-2026)
+
+Cinco PRs de Dependabot (#478 a #482). Cuatro entran juntas en
+`chore/deps-oct-5`; Stripe no.
+
+### Stripe 23 - NO, y por que el CI verde no alcanzaba
+
+`stripe@23` fija la version de API `2026-09-30.endive`, que **quita
+`payment_method_types`** de PaymentIntents, SetupIntents y Checkout Sessions:
+mandarlo devuelve 400 `payment_method_types_no_longer_supported`. Lo mandan
+los tres lugares que cobran: `api/auth.js` (reserva), `api/_shop.js` (tienda),
+`api/create-payment-session.js` (membresias). Mergear #479 = ningun cobro
+pasa. El CI estaba verde porque los tests mockean Stripe.
+
+`.github/dependabot.yml` ahora ignora los majors de `stripe` (los minor y
+patch de 22 siguen llegando). **Pendiente** para cuando se quiera Endive:
+cambiar los tres `payment_method_types: ['card']` por
+`allowed_payment_method_types: ['card']` (o metodos dinamicos, que es decidir
+que medios de pago ve el cliente - eso es de Diego), en el mismo deploy que el
+SDK, y probarlo con claves de test antes de produccion. Dahlia (la version
+actual) sigue soportada.
+
+### Sentry 11 - si, con la recoleccion de datos escrita a mano
+
+Sentry 11 junta por defecto cuerpos de request, cookies y datos de usuario si
+no se le dice otra cosa. `api/_sentry.js` ahora fija `dataCollection` en la
+linea base de v10 (de la guia de migracion de Sentry) y ademas tapa los query
+params donde nuestras rutas reciben secretos (`token`, `ticket`, `key`,
+`code`, `state`).
+
+**Lo que aparecio al probarlo**: con un servidor falso de Sentry y una ruta que
+tira error, **Sentry 10 - lo que corre hoy - mandaba el cuerpo entero** como
+texto: access token, telefono, direccion, y la cookie de sesion. El
+`beforeSend` que debia taparlo recorre claves de un objeto, y el cuerpo llega
+como string, asi que nunca tapo nada. Ahora un cuerpo-string se reemplaza
+entero. Con Sentry 11 + la config: ninguno de esos valores sale; el nombre de
+la ruta (`role=`) sigue visible para depurar.
+
+En produccion Sentry se inicializa recien en el primer error (lazy), asi que no
+se puede afirmar que cada error haya filtrado todo eso; el caso de la prueba
+es el mas favorable a la fuga. Igual, la red de seguridad no funcionaba.
+
+### pdfkit 0.20 - si, con un test que renderiza la factura de verdad
+
+0.20 reescribio la carga de fuentes estandar, y su propio changelog arregla en
+0.20.2 un "Cannot find module" de fuentes en bundlers y file tracers (Vercel es
+uno). Si `buildPDF` tira, `send-invoice.js` lo atrapa y manda la factura **sin
+PDF** - nadie se enteraria. Ahora:
+
+- `buildPDF` se exporta y `tests/unit/invoice-pdf.test.js` la corre con pdfkit
+  real: PDF valido, Helvetica y Helvetica-Bold, y el texto dibujado (cliente,
+  total, inspeccion) leido de los streams.
+- Trazado con `@vercel/nft` (lo que usa Vercel para armar la funcion): entran
+  `pdfkit.node.mjs` y los `.cjs` de las fuentes, sin warnings.
+
+### zod 4.6.5, resend 6.31.0 - minor, sin cambios de codigo
+
+Mas `npm audit fix`: axios (via twilio) 1.18.1 -> 1.20.0 y brace-expansion,
+dos "high" que ya estaban en main. `npm audit`: 0.
+
+## 113. La foto del triage: se saca en el paso 1 y se guarda en la carpeta de su reserva (24-oct-2026)
+
+El triage ya preguntaba marca, modelo y sintoma (seccion 13 de
+`docs/RUNBOOK-SQL.md`). Lo que las palabras no alcanzan a decir es **cual** es
+la pieza: dos frenos del mismo modelo y distinta epoca piden pastillas
+distintas. Ahora el cliente puede sacar una foto de su bici ahi mismo.
+
+### Lo que se construyo
+
+- **Cliente** (`js/app.js`): al final del panel del triage, un boton visible y
+  un `<input type="file" capture="environment">` escondido, vista previa de lo
+  elegido y un boton para sacarla. La foto se comprime en el navegador
+  (`compressImageToBase64`, 1600 px / 0.8 - para identificar una pieza, no para
+  una galeria) y viaja **en el cuerpo del POST** que crea la reserva.
+- **Servidor** (`api/auth.js`, paso 5d de `handleCreateBooking`): acepta solo un
+  `data:image/...;base64,...` o base64 pelado, vuelve a medir el tamano (el
+  cliente puede mentir), sube al bucket privado con extension y tipo **fijos**
+  (`.jpg` / `image/jpeg`, nunca los que diga el archivo - seccion 104) y despues
+  guarda la **referencia** en `triage_photo_ref`.
+- `triagePhotoRef()` en `api/_job-photos.js` devuelve
+  `job-photos-private/jobs/<reserva>/triage_<ts>.jpg`. La propiedad que importa
+  y que fija un test: esa referencia tiene que pasar por `jobPhotoPath()` sin
+  dar null, que es lo que permite firmarla y mostrarla. Una carpeta de paso
+  (`triage/<token>/`) no pasa por ahi: la foto quedaria guardada e **invisible**,
+  sin que nada lo diga.
+
+**La regla que manda sobre todo lo demas**: una foto nunca puede voltear un
+cobro ni una reserva. Si falla el navegador, la compresion, el tamano, el
+bucket, el PUT o la UPDATE, la reserva se crea igual y se cobra igual, y lo
+unico que se pierde es la foto (con un `console.warn`). `Continue` no se
+bloquea ni se esconde en ningun caso. Dos tope duros, uno en cada punta: el
+cliente descarta la foto si pasa de 3.000.000 de caracteres de base64 **antes
+de mandarla**, porque Vercel rechaza un cuerpo grande ANTES de que corra el
+handler y eso si tiraria la reserva; el servidor vuelve a medir los bytes
+decodificados.
+
+Dos decisiones que se ven raras y son a proposito:
+
+- **La foto NO va al borrador.** `saveBookingDraft` desestructura por nombre, y
+  `triagePhoto` no esta en esa lista. Un data URL de 400 KB se come la cuota de
+  5 MB de localStorage y rompe el borrador entero, que es lo que sostiene una
+  reserva a medio hacer. Consecuencia aceptada: si el cliente recarga la pagina
+  pierde la foto y el resto del borrador vuelve intacto.
+- **La foto sobrevive al cambio de servicio.** `applyServiceChange` borra las
+  respuestas al cambiar de categoria porque una respuesta esta atada a su
+  pregunta. Una foto no: es de la bici del cliente.
+- **Nunca al bucket publico.** El flujo del mecanico cae al publico cuando el
+  privado no existe (ese comportamiento ya existia). Aca no: una foto del
+  triage puede mostrar la casa o la calle del cliente, asi que se pierde y se
+  loguea.
+
+### Lo que quedo AFUERA
+
+- **El video. No se entrego.** `scripts/add-triage-columns.sql` crea
+  `triage_video_ref` y **queda en NULL**: un video no entra en el cuerpo de un
+  POST y necesitaria una URL de subida firmada mas un endpoint anonimo que la
+  entregue. Ese endpoint es justo lo que se descarto (cualquiera pide infinitas
+  y llena el storage de huerfanos que nada limpia). Que la columna exista no
+  significa que el video funcione.
+- **Miniatura**: no se genera `_thumb.jpg`. La foto se muestra una sola vez en
+  el detalle de la reserva, no en una grilla - eso es Admin > Photos, que
+  muestra decenas y por eso si usa miniaturas.
+- **Mostrar la foto en el panel de Diego NO quedo afuera**: entro en esta misma
+  rama. El detalle de la reserva firma la referencia cada vez que abre (una hora
+  de validez, nada cacheado) y dice `Photo unavailable` cuando no se pudo
+  firmar; el detalle abre igual en los dos casos.
+
+### Lo que Diego tiene que hacer
+
+1. **Crear el bucket**, si no esta: Supabase > Storage > New bucket, nombre
+   exacto `job-photos-private`, **Public bucket: NO** (seccion 0.b2 del
+   runbook). Sin el, la reserva entra igual y la foto se pierde con
+   `[create-booking] triage photo upload failed (HTTP 404)` en los logs.
+2. **Correr el SQL**, si no se corrio (es el de la seccion 13 del runbook,
+   `scripts/add-triage-columns.sql`, idempotente y sin tocar datos):
+
+```sql
+alter table public.bookings
+  add column if not exists triage jsonb,
+  add column if not exists triage_photo_ref text,
+  add column if not exists triage_video_ref text;
+
+-- Comprobacion: una fila, ok = true.
+select count(*) = 3 as ok
+from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'bookings'
+  and column_name in ('triage', 'triage_photo_ref', 'triage_video_ref');
+```
+
+### Como se prueba
+
+`tests/unit/triage-photo.test.js` corre `handleCreateBooking` de verdad contra
+un Supabase falso y un Storage falso: la reserva sigue siendo 200 cuando el PUT
+falla, cuando Storage no contesta, cuando la foto pasa el tope, cuando lo que
+llega no es una imagen y cuando la columna todavia no existe; y cuando el PUT
+anda, lo que queda en la fila es la referencia (no una URL) y da la vuelta por
+`jobPhotoPath`. `tests/unit/triage-ui.test.js` corre el lado del cliente en un
+vm con un DOM falso: el borrador guardado **no** contiene la foto, cambiar de
+servicio no la borra, y nada del bloque de la foto toca `Continue`.

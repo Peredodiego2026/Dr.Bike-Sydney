@@ -44,39 +44,52 @@
   // "/C:/Users/.../landing.html" and referrers "localhost:3000" sitting beside
   // real visitors. Same guard as admin.html and mechanic.html.
   // The snippet above only installs a stub; nothing reaches PostHog until
-  // init() runs, which is what inserts their script tag. So consent gates
-  // init(), not the snippet.
+  // init() runs, which is what inserts their script tag.
   //
   // The stub has to be stashed and the global cleared first: js/app.js and
   // js/cta-tracking.js guard every capture() on `window.posthog` being
-  // truthy alone, so leaving the stub in place would make them all think
-  // tracking is live and silently queue events for a consent that may never
-  // come. Cleared now, restored only if the visitor accepts.
+  // truthy alone, so off production a leftover stub would make them all
+  // think tracking is live and queue events that never go anywhere.
+  // Restored only when init() really runs.
   const _phStub = window.posthog;
   window.posthog = undefined;
 
   const _initPosthog = () => {
-    // Production only. Without this guard PostHog counted localhost, file://
-    // and Vercel previews as real traffic: production numbers showed pages
-    // like "/C:/Users/.../landing.html" and referrers "localhost:3000"
-    // sitting beside real visitors. Same guard as admin.html and mechanic.html.
     if (_noTrack) return;
     if (location.hostname !== 'drbikesydney.com.au' && location.hostname !== 'www.drbikesydney.com.au')
       return;
     window.posthog = _phStub;
-    posthog.init('phc_p3bN9qdguBGXMaWWtCiEQ3TjdFztVJPyG2yAsLdeUTzV', {
+    // Every visitor is counted; only the ones who press Accept get cookies.
+    // Same config, for the same reasons, as the PostHog block in index.html:
+    // until 2026-11-04 this waited for Accept, so anyone who declined or never
+    // answered the banner did not exist in the numbers. cookieless_mode
+    // 'on_reject' counts them without writing anything to the device, and
+    // needs "Enable cookieless tracking" on in the PostHog project settings.
+    // A visitor who already accepted gets the same init as always.
+    let _accepted = false;
+    try {
+      _accepted = localStorage.getItem('drbike-consent') === 'granted';
+    } catch (e) {}
+    const _phConfig = {
       api_host: 'https://eu.i.posthog.com',
       person_profiles: 'identified_only',
       capture_pageview: true,
       capture_pageleave: true,
-    });
+    };
+    if (!_accepted) {
+      _phConfig.cookieless_mode = 'on_reject';
+      _phConfig.opt_out_capturing_by_default = true;
+    }
+    posthog.init('phc_p3bN9qdguBGXMaWWtCiEQ3TjdFztVJPyG2yAsLdeUTzV', _phConfig);
+    // Accept on this page switches to cookies now, not on the next load.
+    if (!_accepted && typeof window.drbikeOnConsent === 'function') {
+      window.drbikeOnConsent(() => posthog.opt_in_capturing());
+    }
   };
 
-  // js/consent.js is loaded first and synchronously by scripts/consent-gate.mjs,
-  // so this hook exists. The fallback is deliberately "do nothing": if the
-  // consent script ever fails to load, the safe outcome is no tracking, not
-  // tracking without being asked.
-  if (typeof window.drbikeOnConsent === 'function') window.drbikeOnConsent(_initPosthog);
+  // Not behind window.drbikeOnConsent any more: cookieless_mode decides what
+  // is stored, and Accept only upgrades it to cookies.
+  _initPosthog();
 
 
 // Dates rendered by the classic inline scripts below must follow the chosen
@@ -131,27 +144,49 @@ function lpDateLocale() {
     renderMechCards();
     renderMechDots();
     updateMechCarousel();
+    // One profile has nowhere to go: arrows and a dot that do nothing read as
+    // broken. display, not hidden - the arrows carry an inline display:flex.
+    if (mechanics.length < 2) {
+      ['mech-prev-btn', 'mech-next-btn', 'mech-carousel-dots'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+    }
+  }
+
+  // The bio in the visitor's language. Admin translates it when it is saved
+  // (bio_es / bio_zh); empty means not translated yet, and then the English.
+  // <html lang> is what js/i18n.js keeps current, before it fires langchange.
+  function mechBio(m) {
+    const lang = (document.documentElement.lang || 'en').slice(0, 2);
+    return (lang === 'es' && m.bio_es) || (lang === 'zh' && m.bio_zh) || m.bio || '';
   }
 
   function renderMechCards() {
     const track = document.getElementById('mech-carousel-track');
     track.innerHTML = mechanics
-      .map((m, i) => {
+      .map((raw, i) => {
+        const m = { ...raw, bio: mechBio(raw) };
+        // 150px, up from 76: the photo is the point of the card (Diego, 4-nov).
         const avatarHTML = m.photo_url
-          ? `<img src="${escapeMechHtml(m.photo_url)}" alt="${escapeMechHtml(m.name)}" style="width:76px;height:76px;border-radius:50%;object-fit:cover;border:4px solid var(--white);box-shadow:0 4px 12px rgba(0,0,0,0.2)">`
-          : `<div style="width:76px;height:76px;border-radius:50%;background:var(--blue-lt);border:4px solid var(--white);box-shadow:0 4px 12px rgba(0,0,0,0.2);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;color:var(--blue-text)">${mechInitials(m.name)}</div>`;
+          ? `<img src="${escapeMechHtml(m.photo_url)}" alt="${escapeMechHtml(m.name)}" style="width:150px;height:150px;border-radius:50%;object-fit:cover;border:5px solid var(--white);box-shadow:0 6px 18px rgba(0,0,0,0.22)">`
+          : `<div style="width:150px;height:150px;border-radius:50%;background:var(--blue-lt);border:5px solid var(--white);box-shadow:0 6px 18px rgba(0,0,0,0.22);display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:700;color:var(--blue-text)">${mechInitials(m.name)}</div>`;
         const roundedRating = m.rating ? Math.round(m.rating) : 0;
         const stars = m.rating ? '★'.repeat(roundedRating) + '☆'.repeat(5 - roundedRating) : '';
+        // With no jobs yet the card used to say "Qualified & background-checked",
+        // which is not true (Diego, 3-nov). The mechanic's own bio says who they
+        // are instead, and nothing is said when there is none.
         return `
       <div class="mech-card" data-index="${i}">
         <div class="mech-card__float">
-          <div class="mech-card__banner"><img src="images/mechanic-working.webp" alt=""></div>
-          <div style="display:flex;justify-content:center;margin-top:-40px">${avatarHTML}</div>
-          <div style="text-align:center;padding:10px 18px 22px">
-            <div style="font-size:17px;font-weight:700;color:var(--navy)">${escapeMechHtml(m.name)}</div>
-            <div style="font-size:13px;color:var(--gray);margin-top:3px">Dr. Bike Mobile Mechanic</div>
-            ${m.rating ? `<div style="color:var(--amber-bright);font-size:17px;margin-top:10px">${stars} <span style="color:var(--gray);font-size:13px">${m.rating}</span></div>` : ''}
-            ${m.jobs_completed > 0 ? `<div style="font-size:13px;color:var(--gray);margin-top:5px">${m.jobs_completed} <span>${m.jobs_completed === 1 ? 'service completed' : 'services completed'}</span></div>` : '<div style="font-size:13px;color:var(--gray);margin-top:5px">Qualified &amp; background-checked</div>'}
+          <div class="mech-card__banner"></div>
+          <div style="display:flex;justify-content:center;margin-top:-75px">${avatarHTML}</div>
+          <div style="text-align:center;padding:12px 24px 24px">
+            <div style="font-size:22px;font-weight:700;color:var(--navy)">${escapeMechHtml(m.name)}</div>
+            <div style="font-size:15px;color:var(--gray);margin-top:4px">Dr. Bike Mobile Mechanic</div>
+            ${m.rating ? `<div style="color:var(--amber-bright);font-size:19px;margin-top:10px">${stars} <span style="color:var(--gray);font-size:15px">${m.rating}</span></div>` : ''}
+            ${m.jobs_completed > 0 ? `<div style="font-size:15px;color:var(--gray);margin-top:6px">${m.jobs_completed} <span>${m.jobs_completed === 1 ? 'service completed' : 'services completed'}</span></div>` : ''}
+            ${m.bio ? `<div style="font-size:15px;color:var(--gray);margin-top:10px;line-height:1.5">${escapeMechHtml(m.bio)}</div>` : ''}
           </div>
         </div>
       </div>`;
@@ -222,23 +257,32 @@ function lpDateLocale() {
     updateMechCarousel();
   }
 
-  function openMechDetail(m) {
+  let detailMech = null;
+  function openMechDetail(raw) {
+    detailMech = raw;
+    const m = { ...raw, bio: mechBio(raw) };
     const body = document.getElementById('mech-detail-body');
     const avatarHTML = m.photo_url
       ? `<img src="${escapeMechHtml(m.photo_url)}" alt="${escapeMechHtml(m.name)}" style="width:96px;height:96px;border-radius:50%;object-fit:cover;border:4px solid var(--white);box-shadow:0 4px 12px rgba(0,0,0,0.2)">`
       : `<div style="width:96px;height:96px;border-radius:50%;background:var(--blue-lt);border:4px solid var(--white);box-shadow:0 4px 12px rgba(0,0,0,0.2);display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:var(--blue-text)">${mechInitials(m.name)}</div>`;
     body.innerHTML = `
-      <div style="height:110px;background:var(--blue-lt);overflow:hidden"><img src="images/mechanic-working.webp" style="width:100%;height:100%;object-fit:cover" alt=""></div>
+      <div style="height:110px;background:var(--blue-lt)"></div>
       <div style="display:flex;justify-content:center;margin-top:-48px">${avatarHTML}</div>
       <div style="text-align:center;padding:12px 28px 4px">
         <div style="font-size:20px;font-weight:700;color:var(--navy)">${escapeMechHtml(m.name)}</div>
         <div style="font-size:13px;color:var(--gray);margin-top:2px">Dr. Bike Mobile Mechanic</div>
         ${m.bio ? `<div style="font-size:15px;color:var(--gray);margin-top:12px;line-height:1.6">${escapeMechHtml(m.bio)}</div>` : ''}
       </div>
-      <div style="display:flex;justify-content:center;gap:32px;padding:18px 20px;margin-top:8px;border-top:1px solid var(--border-lt)">
-        <div style="text-align:center"><div style="font-size:18px;font-weight:800;color:var(--navy)">${m.jobs_completed}</div><div style="font-size:11px;color:var(--gray)">Jobs done</div></div>
+      ${
+        // Same rule as the card above and the phone profile (js/app.js): a "0"
+        // is not a stat, so the row only shows what there is.
+        m.jobs_completed > 0 || m.rating
+          ? `<div style="display:flex;justify-content:center;gap:32px;padding:18px 20px;margin-top:8px;border-top:1px solid var(--border-lt)">
+        ${m.jobs_completed > 0 ? `<div style="text-align:center"><div style="font-size:18px;font-weight:800;color:var(--navy)">${m.jobs_completed}</div><div style="font-size:11px;color:var(--gray)">Jobs done</div></div>` : ''}
         ${m.rating ? `<div style="text-align:center"><div style="font-size:18px;font-weight:800;color:var(--navy)">★ ${m.rating}</div><div style="font-size:11px;color:var(--gray)">Rating</div></div>` : ''}
-      </div>
+      </div>`
+          : ''
+      }
       ${
         m.reviews && m.reviews.length
           ? `
@@ -297,17 +341,23 @@ function lpDateLocale() {
     });
   }
 
+  // The bio is data, not dictionary copy, so the page-wide re-translation
+  // cannot switch it: a language change re-renders the cards (and the open
+  // profile) with the bio for the new language.
+  document.addEventListener('langchange', () => {
+    if (!mechanics.length) return;
+    renderMechCards();
+    updateMechCarousel();
+    const modal = document.getElementById('mech-detail-modal');
+    if (detailMech && modal && modal.style.display === 'flex') openMechDetail(detailMech);
+  });
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', loadMechanics);
   } else {
     loadMechanics();
   }
 })();
-
-
-/* ── Date input min ─────────────────────────────────────────────────────── */
-const ldate = document.getElementById('lform-date');
-if (ldate) ldate.min = new Date().toISOString().split('T')[0];
 
 
 (function() {
@@ -332,7 +382,7 @@ if (ldate) ldate.min = new Date().toISOString().split('T')[0];
       const resp = await fetch('/api/send-b2b-inquiry', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, lang: document.documentElement.lang }),
       });
       const result = await resp.json();
       if (!resp.ok) throw new Error(result.error || 'Submission failed');
@@ -340,7 +390,7 @@ if (ldate) ldate.min = new Date().toISOString().split('T')[0];
       msg.style.background = 'var(--green-lt)';
       msg.style.color = 'var(--green)';
       msg.style.border = '1px solid #BBF7D0';
-      msg.innerHTML = '<strong>Thanks! We\'ll be in touch within 2 business hours.</strong> Check your inbox for a confirmation.';
+      msg.innerHTML = '<strong>Thanks! We\'ll be in touch within one business day.</strong> Check your inbox for a confirmation.';
       msg.style.display = 'block';
       btn.textContent = 'Quote Requested';
     } catch(err) {
@@ -377,13 +427,39 @@ document.querySelectorAll('section').forEach(function(s) {
   observer.observe(s);
 });
 
+// Section views for Admin > Analytics > Visitors: a section counts while at
+// least half of it is on screen, and one section_viewed event goes out when
+// it leaves (or the tab is hidden) with the seconds it was visible. Sections
+// without an id are named by their position on the page.
+const sectionSince = new Map();
+const sectionName = (s) => s.id || 'section-' + [...document.querySelectorAll('section')].indexOf(s);
+function reportSection(s) {
+  const since = sectionSince.get(s);
+  sectionSince.delete(s);
+  const seconds = Math.round((Date.now() - since) / 1000);
+  if (seconds >= 1 && window.posthog)
+    window.posthog.capture('section_viewed', { section: sectionName(s), seconds });
+}
+const sectionWatch = new IntersectionObserver(function(entries) {
+  entries.forEach(function(e) {
+    if (e.isIntersecting) sectionSince.set(e.target, Date.now());
+    else if (sectionSince.has(e.target)) reportSection(e.target);
+  });
+}, { threshold: 0.5 });
+document.querySelectorAll('section').forEach(function(s) { sectionWatch.observe(s); });
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'hidden') [...sectionSince.keys()].forEach(reportSection);
+});
+
 // A jump to a section aims at its box as it is at that instant, and a section
 // not revealed yet is still 20px low (the translateY above). The reveal then
 // slides it up, under the sticky navbar: Fleet never landed square on the
 // first click. So the target is revealed before the jump, transition off, and
 // its box is already where it will stay.
-function revealNow(s) {
-  if (!s || s.tagName !== 'SECTION' || s.classList.contains('visible')) return;
+function revealNow(target) {
+  // #about is a column inside #mechanics now, not a section of its own.
+  const s = target && target.closest ? target.closest('section') : null;
+  if (!s || s.classList.contains('visible')) return;
   s.style.transition = 'none';
   s.classList.add('visible');
   void s.offsetHeight;
@@ -582,7 +658,7 @@ document.querySelectorAll('.svc-card').forEach(function(card) {
       const r = await fetch('/api/subscribe-newsletter', {
         method: 'POST',
         headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ email, source: 'landing_page', turnstileToken })
+        body: JSON.stringify({ email, source: 'landing_page', turnstileToken, lang: document.documentElement.lang })
       });
       if (!r.ok) throw new Error('Subscription failed');
     } catch(e) {
@@ -644,20 +720,42 @@ let _authMode = 'signin';
     );
   }
 
-  _sb.from('public_reviews')
-    .select('display_name,suburb,rating,comment,completed_at')
-    .order('completed_at', { ascending: false })
-    .limit(6)
-    .then(function (res) {
+  // Since 2026-11-20 the reviews go into the carousel, in front of the Google
+  // ones (js/reviews-carousel.js drbikeShowOwnReviews), with their first photo
+  // - including the ones written on drbikesydney.com.au/reviews. #reviews-grid
+  // stays as the fallback for a page whose carousel script did not load.
+  function show(reviews) {
+    if (!reviews.length) return;
+    const put = function () {
+      if (window.drbikeShowOwnReviews) return window.drbikeShowOwnReviews(reviews);
       const grid = document.getElementById('reviews-grid');
-      const reviews = (res && res.data) || [];
-      // No empty state any more: the Google block above this grid is always
-      // visible, so an empty in-app grid is simply nothing extra to show.
-      if (!reviews.length) return;
       if (grid) grid.innerHTML = reviews.map(reviewCardHTML).join('');
+    };
+    // Not DOMContentLoaded or readyState 'interactive': the carousel script is
+    // `defer`, and the page is already 'interactive' while deferred scripts
+    // are still waiting to run - an early answer landed in the fallback grid.
+    if (window.drbikeShowOwnReviews || document.readyState === 'complete') put();
+    else window.addEventListener('load', put);
+  }
+  function query(cols) {
+    return _sb.from('public_reviews')
+      .select(cols)
+      .order('completed_at', { ascending: false })
+      .limit(8);
+  }
+  query('display_name,suburb,rating,comment,completed_at,photos,verified')
+    .then(function (res) {
+      // Before scripts/create-public-reviews-view.sql is re-run the view has
+      // no photos/verified columns and this read errors; the old columns
+      // still work.
+      return res && res.error ? query('display_name,suburb,rating,comment,completed_at') : res;
     })
-    .catch(function () {
-      // Nothing to do: the Google reviews above are static markup and stay put.
+    .then(function (res) {
+      show((res && res.data) || []);
+    })
+    .catch(function (e) {
+      // The Google reviews in the carousel are static markup and stay put.
+      console.warn('[reviews] could not load our reviews:', e && e.message);
     });
 }());
 
@@ -1243,7 +1341,7 @@ async function requestPasswordReset() {
     await fetch('/api/auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'request-password-reset', email: email }),
+      body: JSON.stringify({ role: 'request-password-reset', email: email, lang: document.documentElement.lang }),
     });
     okEl.style.display = 'block';
   } catch (e) {
@@ -1535,21 +1633,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
   const heroFeeBtn = document.getElementById('hero-fee-btn');
   if (heroFeeBtn) heroFeeBtn.addEventListener('click', openFeeCheckModal);
-
-  // "Book A Service" static section - previously had no handler at all,
-  // looked like a working form but did nothing on submit (see
-  // docs/cro-audit-landing.md). Opens the real booking modal, pre-selecting
-  // whatever service was chosen in the dropdown if any.
-  const lformContinueBtn = document.getElementById('lform-continue-btn');
-  if (lformContinueBtn) {
-    lformContinueBtn.addEventListener('click', function() {
-      // The <option>s carry no value attribute, so .value is their visible
-      // text - already translated on a Spanish or Chinese page. Same mapping
-      // back to the table's English name as the service cards use.
-      const svcEl = document.getElementById('lform-service');
-      openBooking(svcEl && svcEl.value ? bkServiceName(svcEl.value) : null);
-    });
-  }
+  const coverageFeeBtn = document.getElementById('coverage-fee-btn');
+  if (coverageFeeBtn) coverageFeeBtn.addEventListener('click', openFeeCheckModal);
 
   // TASK-023: inline onclick handlers converted to addEventListener (see
   // tasks.md - done incrementally per page, landing.html first).
@@ -1656,6 +1741,9 @@ document.addEventListener('DOMContentLoaded', function() {
   document.querySelectorAll('.svc-btn').forEach(function(btn) {
     btn.addEventListener('click', function(e) {
       e.stopPropagation();
+      // The "Repairs" card names a category, not a service: there is nothing
+      // to preselect, so it opens the full list instead of the wizard.
+      if (btn.hasAttribute('data-open-services')) { openServicesModal(); return; }
       const modal = document.getElementById('services-modal');
       if (modal) modal.style.display = 'none';
       // .svc-card, not .service-card: these cards have never carried the
@@ -1680,33 +1768,33 @@ document.addEventListener('DOMContentLoaded', function() {
     basic: {
       label: 'Basic Plan', price: '$67/month',
       includes: [
-        '1 free minor repair per month (any repair under $60)',
+        '1 free minor repair per month (any repair under $70)',
         '1 free bike wash per month',
         '5% off extra services',
         'Priority scheduling (72hs)'
       ],
-      excludes: 'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $25, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.',
-      savings: 'A wash plus an average minor repair is worth around $75. With Basic ($67/month) you come out ahead before the 5% discount on anything else.'
+      excludes: 'Digital service history log is a Standard/VIP perk. Visit & diagnosis is not included - the visit & diagnosis fee (from $35, depending on your suburb) still applies to your covered visits. Full maintenance services (Tune-Up and up) are not part of the free minor-repair quota. Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.',
+      savings: 'A wash plus an average minor repair is worth around $80. With Basic ($67/month) you come out ahead before the 5% discount on anything else.'
     },
     standard: {
       label: 'Standard Plan', price: '$97/month',
       includes: [
-        '2 free minor repairs per month (any repair under $60)',
+        '1 free minor repair per month (any repair under $70)',
         '1 free bike wash per month',
         '1 free Tune-Up per month',
         'Visit & diagnosis included on covered visits',
         '10% off extra services',
         'Priority scheduling (48hs)',
         'Digital bike history log',
-        '1 emergency callout per month (visit & diagnosis fee applies, from $25 depending on your suburb)'
+        '1 emergency callout per month (visit & diagnosis fee applies, from $35 depending on your suburb)'
       ],
-      excludes: 'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.',
-      savings: 'A Tune-Up ($109) + a wash ($35) + 2 minor repairs (~$80) = about $224 in free work every month, for $97.'
+      excludes: 'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.',
+      savings: 'A Tune-Up ($119) + a wash ($50) + 1 minor repair (~$30) = about $199 in free work every month, for $97.'
     },
     vip: {
       label: 'VIP Plan', price: '$197/month',
       includes: [
-        '3 free minor repairs per month (any repair under $60)',
+        '2 free minor repairs per month (any repair under $70)',
         '2 free bike washes per month',
         '1 free Tune-Up per month',
         'Visit & diagnosis included on covered visits',
@@ -1716,8 +1804,8 @@ document.addEventListener('DOMContentLoaded', function() {
         '1 emergency callout per month (visit & diagnosis fee waived in your zone)',
         'Dedicated mechanic'
       ],
-      excludes: 'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - charged separately at cost.',
-      savings: 'A Tune-Up ($109) + 2 washes ($70) + 3 minor repairs (~$120) = about $299 in free work every month, for $197.'
+      excludes: 'Spare parts or replacement components (e.g. chains, derailleurs, brake calipers, cables) - quoted before fitting and charged separately.',
+      savings: 'A Tune-Up ($119) + 2 washes ($100) + 2 minor repairs (~$60) = about $279 in free work every month, for $197.'
     }
   };
 
@@ -1933,7 +2021,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const comment = (document.getElementById('rv-comment').value || '').trim();
 
     const webOk = document.getElementById('rv-photo-web-ok').checked;
-    const doSubmit = async function(photoBase64) {
+    const doSubmit = async function(photoBase64, photoThumbBase64) {
       // Same rule as js/supabase.js submitReview: the link's token wins, the
       // session is the fallback, and with neither there is nothing to send.
       let cred = null;
@@ -1956,7 +2044,7 @@ document.addEventListener('DOMContentLoaded', function() {
       fetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.assign({ role: 'client-review', booking_id: reviewId, rating: currentRating, comment: comment, photo_base64: photoBase64 || null, photo_web_ok: !!photoBase64 && webOk }, cred))
+        body: JSON.stringify(Object.assign({ role: 'client-review', booking_id: reviewId, rating: currentRating, comment: comment, photo_base64: photoBase64 || null, photo_thumb_base64: photoBase64 ? photoThumbBase64 || null : null, photo_web_ok: !!photoBase64 && webOk }, cred))
       })
       .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
       .then(function(res) {
@@ -1968,7 +2056,7 @@ document.addEventListener('DOMContentLoaded', function() {
             '</div>',
             '<div style="font-size:20px;font-weight:700;color:var(--navy);margin-bottom:8px">Thank you!</div>',
             '<div style="font-size:15px;color:var(--gray);margin-bottom:24px">Your review has been submitted</div>',
-            '<a href="https://g.page/r/CbDo2zM02zFaEBM/review" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;text-decoration:none;margin-bottom:14px">',
+            '<a href="https://www.google.com.au/maps/place/Dr.+Bike+Sydney/@-33.8472348,150.602314,80533m/data=!3m1!1e3!4m8!3m7!1s0x6762fdefebf19285:0x52872725f8bdca88!8m2!3d-33.8482439!4d150.9319747!9m1!1b1!16s%2Fg%2F11nq1s1k4b" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;text-decoration:none;margin-bottom:14px">',
               '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>',
               '<div style="text-align:left;flex:1"><div style="font-size:13px;font-weight:600;color:var(--navy)">Also leave a Google review?</div><div style="font-size:11px;color:var(--gray)">Helps cyclists find us</div></div>',
               '<svg viewBox="0 0 24 24" fill="none" stroke="var(--gray-lt)" stroke-width="2" width="14" height="14"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
@@ -1985,9 +2073,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (reviewPhotoFile) {
       btn.textContent = 'Uploading photo...';
-      compressImageToBase64(reviewPhotoFile, 1920, 0.82)
-        .then(function(b64) { doSubmit(b64); })
-        .catch(function() { doSubmit(null); });
+      // Plus a 400px copy for the Admin > Photos tile; optional, the tile
+      // falls back to the full photo without it.
+      Promise.all([
+        compressImageToBase64(reviewPhotoFile, 1920, 0.82),
+        compressImageToBase64(reviewPhotoFile, 400, 0.8).catch(function() { return null; }),
+      ])
+        .then(function(r) { doSubmit(r[0], r[1]); })
+        .catch(function() { doSubmit(null, null); });
     } else {
       doSubmit(null);
     }
@@ -2204,9 +2297,16 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
       // una sola vez al cambiar de controlador es la unica salida limpia; el
       // borrador de reserva vive en localStorage, asi que el cliente vuelve con
       // su "tenes una reserva en curso" intacta.
+//
+// Solo si la pagina YA tenia un worker al cargar. En la primera visita no hay
+// controlador: el worker recien instalado llama a clients.claim() y eso tambien
+// dispara controllerchange, pero esta pagina salio entera de la red y no hay
+// cache viejo que se le borre. Recargar ahi cargaba la pagina dos veces a todo
+// cliente nuevo, un segundo despues de llegar (medido en produccion el 24-oct).
+const swHadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 let swReloaded = false;
 navigator.serviceWorker.addEventListener('controllerchange', function () {
-  if (swReloaded) return;
+  if (!swHadController || swReloaded) return;
   swReloaded = true;
   location.reload();
 });

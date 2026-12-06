@@ -33,6 +33,9 @@ let calls = [];
 const ON_WEB = `jobs_${B1}_before_1759200000000.jpg`;
 let showcase = new Set();
 let savedOrder = null;
+// What Storage answers for the order file when it is not saved: 400 is what
+// it really says for a missing object.
+let orderMissingStatus = 400;
 
 vi.mock('stripe', () => ({ default: class {} }));
 vi.mock('@supabase/supabase-js', () => ({
@@ -51,7 +54,7 @@ vi.mock('@supabase/supabase-js', () => ({
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   const method = init.method || 'GET';
-  calls.push({ url: u, method, body: init.body });
+  calls.push({ url: u, method, body: init.body, headers: init.headers || {} });
   const ok = (body) => ({
     ok: true,
     status: 200,
@@ -98,8 +101,16 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (u.endsWith('/storage/v1/object/sign/job-photos-private')) {
     const { paths } = JSON.parse(init.body);
+    // Only the before photo has a small copy - like a photo taken after
+    // 03-oct-2026 next to older ones. Storage answers a missing object with
+    // an error row and no signedURL.
+    const hasThumb = (p) => !p.endsWith('_thumb.jpg') || p.startsWith(`jobs/${B1}/before_`);
     return ok(
-      paths.map((p) => ({ path: p, signedURL: `/object/sign/job-photos-private/${p}?token=t` }))
+      paths.map((p) =>
+        hasThumb(p)
+          ? { path: p, signedURL: `/object/sign/job-photos-private/${p}?token=t` }
+          : { path: p, signedURL: null, error: 'Either the object does not exist' }
+      )
     );
   }
   if (u.endsWith('/storage/v1/object/list/job-photos')) {
@@ -115,7 +126,7 @@ globalThis.fetch = async (url, init = {}) => {
     return ok({ Key: 'x' });
   }
   if (u.endsWith('/object/authenticated/job-photos/showcase/_order.json')) {
-    return savedOrder ? ok({ order: savedOrder }) : no(404);
+    return savedOrder ? ok({ order: savedOrder }) : no(orderMissingStatus);
   }
   if (u.includes('/storage/v1/object/authenticated/')) return ok({});
   if (u.endsWith('/object/job-photos/showcase/_order.json') && method === 'POST') {
@@ -159,6 +170,7 @@ beforeEach(() => {
   calls = [];
   showcase = new Set([ON_WEB]);
   savedOrder = null;
+  orderMissingStatus = 400;
 });
 
 describe('what counts as a job photo', () => {
@@ -235,6 +247,12 @@ describe('the list (role admin-photos-list)', () => {
     const chat = byKey[`job-photos-private/chat/${B3}/1759300000000.png`];
     expect(chat).toMatchObject({ kind: 'chat', client_name: 'Carol', service_name: 'Flat tyre' });
 
+    // The small copy for the tile when there is one; none for older photos,
+    // and none for the old public ones (the tile then loads the full photo).
+    expect(before.thumb_url).toMatch(/before_1759200000000_thumb\.jpg\?token=t$/);
+    expect(chat.thumb_url).toBeNull();
+    expect(after.thumb_url).toBeNull();
+
     const review = byKey[REVIEW_NO];
     expect(review).toMatchObject({ kind: 'review', client_name: 'Alice', web_ok: false });
     expect(before.web_ok).toBe(true);
@@ -306,6 +324,58 @@ describe('show on website (role admin-photos-feature)', () => {
     expect(showcase.has(`reviews_${B1}_client_1759250000000_web.jpg`)).toBe(true);
   });
 
+  // The carousel shows these copies to every visitor who reaches it, so Admin
+  // sends a web-sized JPEG and that is what goes public (uploadToShowcase).
+  const jpeg = (bytes = 7) =>
+    'data:image/jpeg;base64,' +
+    Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(bytes - 3, 1)]).toString('base64');
+  const webCopyWrite = () =>
+    storageCalls().find(
+      (c) =>
+        c.method === 'POST' &&
+        c.url.endsWith(`/object/job-photos/showcase/jobs_${B1}_before_1759200000000.jpg`)
+    );
+
+  it('publishes the web-sized copy Admin sends instead of copying the original', async () => {
+    const r = await call(handleAdminPhotosFeature, {
+      access_token: 'admin-token',
+      refs: [PRIV_BEFORE],
+      web: { [PRIV_BEFORE]: jpeg() },
+    });
+    expect(r.body.done).toEqual([PRIV_BEFORE]);
+    const put = webCopyWrite();
+    expect([...put.body.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    expect(put.headers['Content-Type']).toBe('image/jpeg');
+    // A returning visitor's browser keeps it instead of downloading it again.
+    expect(put.headers['cache-control']).toBe('max-age=604800');
+    expect(storageCalls().some((c) => c.url.endsWith('/object/copy'))).toBe(false);
+  });
+
+  it('anything but a JPEG under the cap is not published - the original is copied instead', async () => {
+    const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+    for (const web of [png, jpeg(gallery.SHOWCASE_WEB_MAX_BYTES + 1), 42]) {
+      calls = [];
+      const r = await call(handleAdminPhotosFeature, {
+        access_token: 'admin-token',
+        refs: [PRIV_BEFORE],
+        web: { [PRIV_BEFORE]: web },
+      });
+      expect(r.body.done).toEqual([PRIV_BEFORE]);
+      expect(storageCalls().some((c) => c.url.endsWith('/object/copy'))).toBe(true);
+      expect(webCopyWrite()).toBeUndefined();
+    }
+  });
+
+  it('a web copy of a review photo the client did not allow is refused like the photo', async () => {
+    const r = await call(handleAdminPhotosFeature, {
+      access_token: 'admin-token',
+      refs: [REVIEW_NO],
+      web: { [REVIEW_NO]: jpeg() },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(storageCalls()).toEqual([]);
+  });
+
   it('refuses anything that is not a job photo, without touching Storage', async () => {
     const profile = `${URL_BASE}/storage/v1/object/public/job-photos/profiles/abc_1.jpg`;
     const r = await call(handleAdminPhotosFeature, {
@@ -370,6 +440,34 @@ describe('the carousel order', () => {
       },
       { name: ON_WEB, url: `${URL_BASE}/storage/v1/object/public/job-photos/showcase/${ON_WEB}` },
     ]);
+  });
+
+  // The landing asks for showcase/_order.json on every visit; until it exists
+  // each visitor's console shows Storage's 400 as a red error.
+  const orderWrites = () =>
+    calls.filter((c) => c.method === 'POST' && c.url.endsWith('/showcase/_order.json'));
+
+  it('opening Photos creates the order file when Storage says it is not there', async () => {
+    for (const status of [400, 404]) {
+      calls = [];
+      savedOrder = null;
+      orderMissingStatus = status;
+      await call(handleAdminPhotosList, { access_token: 'admin-token' });
+      expect(orderWrites(), String(status)).toHaveLength(1);
+      expect(savedOrder).toEqual([ON_WEB]);
+    }
+  });
+
+  it("but never over an order it could not read - a Storage hiccup keeps Diego's order", async () => {
+    orderMissingStatus = 503;
+    await call(handleAdminPhotosList, { access_token: 'admin-token' });
+    expect(orderWrites()).toEqual([]);
+  });
+
+  it('and leaves an existing order file alone', async () => {
+    savedOrder = [ON_WEB];
+    await call(handleAdminPhotosList, { access_token: 'admin-token' });
+    expect(orderWrites()).toEqual([]);
   });
 
   it('a photo put on the website goes to the end of the carousel', async () => {

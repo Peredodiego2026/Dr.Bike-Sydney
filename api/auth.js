@@ -3,6 +3,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { REDACTED, anonymisationPlan, exportPlan } from './_privacy.js';
 import Stripe from 'stripe';
+import { issueGiftCard } from './_gift-cards.js';
 import crypto from 'crypto';
 import { geocodeAddress, drivingRoute, drivingRouteGeometry, suggestAddresses } from './_eta.js';
 import { resolveCoverage, needsQuote, BASE, VALID_FEES, formatMinutes } from './_coverage.js';
@@ -24,6 +25,8 @@ import {
   isGoogleCalendarConfigured,
   saveGoogleRefreshToken,
 } from './_google-calendar.js';
+import { readSearchConsole } from './_search-console.js';
+import { translateBio } from './_bio-translate.js';
 import {
   buildCompletionCalls,
   dispatchCompletionCalls,
@@ -37,6 +40,7 @@ import { trackingScope, applyTrackingScope } from './_tracking-scope.js';
 import { reviewCredential, reviewGate } from './_review-auth.js';
 import { shortClientName } from './_privacy.js';
 import { auditOrphanPayments } from './_orphan-audit.js';
+import { TRIAGE_QUESTION_IDS } from './_triage-ids.js';
 import {
   JOB_PHOTO_BUCKET,
   JOB_PHOTO_TYPES,
@@ -46,6 +50,8 @@ import {
   signJobPhoto,
   signPhotoMessages,
   createJobPhotoUpload,
+  thumbPathOf,
+  triagePhotoRef,
 } from './_job-photos.js';
 import {
   photoSource,
@@ -53,11 +59,13 @@ import {
   signMany,
   listShowcase,
   copyToShowcase,
+  uploadToShowcase,
   removeFromShowcase,
   showcasePublicUrl,
   showcaseName,
   settleOrder,
   readOrder,
+  readOrderFile,
   writeOrder,
 } from './_photo-gallery.js';
 // The factor lookup runs in front of every admin request. Four seconds is
@@ -279,6 +287,18 @@ const NSW_PUBLIC_HOLIDAYS_2026 = [
   '2026-12-28', // Boxing Day additional public holiday
 ];
 
+// Diego, 12-nov-2026: Monday to Saturday, 8am to 5pm - closed on Sundays, the
+// same hours his Google profile states. A client cannot book or move a job to
+// a Sunday. The admin still can: Diego entering one by hand is him choosing to
+// work it, and then the Sunday +20% below still applies.
+export function isClosedDay(dateStr) {
+  const [Y, Mo, D] = String(dateStr || '')
+    .split('-')
+    .map(Number);
+  if (!Y || !Mo || !D) return false;
+  return new Date(Y, Mo - 1, D).getDay() === 0;
+}
+
 // Diego's rule (confirmed): Sundays and NSW public holidays cost 20% more -
 // the standard AU trade "penalty rate" convention. Saturdays are normal price.
 export const SURCHARGE_MULTIPLIER = 1.2;
@@ -301,12 +321,12 @@ export function applySurcharge(amount, dateStr) {
 }
 
 // Membership plans (confirmed with Diego, revised version): each plan gets
-// 3 separate monthly quotas - "minor" (any service under $60), "wash" (the
+// 3 separate monthly quotas - "minor" (any service under $70), "wash" (the
 // Bike Wash service), and "tuneup" (the Tune-Up service) - matched against
 // the real services table by price/name, not a hardcoded list. Basic's
 // included visits still incur the callout fee ("solo por ir" - Diego's
 // words); Standard/VIP's waive it entirely. A booking that doesn't fall into
-// any of the 3 categories (e.g. a Standard Service or a repair >= $60), or
+// any of the 3 categories (e.g. a Standard Service or a repair >= $70), or
 // one that does but has used up that category's quota, is full price with
 // the plan's ongoing discount applied to both price and fee (same
 // both-components convention the Sunday surcharge already uses). VIP's
@@ -319,18 +339,23 @@ export function applySurcharge(amount, dateStr) {
 // "is_emergency" flag or "client's home zone" concept in the booking flow
 // today, so those stay a manual call at booking/admin time rather than an
 // automated check.
+//
+// Minor-repair quotas are 1 / 1 / 2 since 7-nov-2026 (were 1 / 2 / 3): that
+// day most single repairs dropped to $12-$65, so nearly all of them landed
+// under the $70 ceiling. Diego kept the ceiling and cut the counts instead.
 export const MEMBERSHIP_PLANS = {
   basic: { quotas: { minor: 1, wash: 1, tuneup: 0 }, waiveCallout: false, discountPct: 5 },
-  standard: { quotas: { minor: 2, wash: 1, tuneup: 1 }, waiveCallout: true, discountPct: 10 },
+  standard: { quotas: { minor: 1, wash: 1, tuneup: 1 }, waiveCallout: true, discountPct: 10 },
   vip: {
-    quotas: { minor: 3, wash: 2, tuneup: 1 },
+    quotas: { minor: 2, wash: 2, tuneup: 1 },
     waiveCallout: true,
     discountPct: 15,
     bonusDiscountPct: 5,
   },
 };
 
-const MINOR_SERVICE_MAX_PRICE = 60;
+// 70 since the +$10 of 24-oct-2026 (was 60): the same services stay "minor".
+const MINOR_SERVICE_MAX_PRICE = 70;
 
 // Which free-quota bucket (if any) a service falls into, matched against the
 // base (pre-surcharge) price/name so a Sunday surcharge never pushes a
@@ -760,14 +785,24 @@ export async function handleRequestQuote(req, res) {
   // sends window.appState.service.id).
   let svc = null;
   if (service_id) {
-    const r = await sb.from('services').select('name,price').eq('id', service_id).maybeSingle();
+    const r = await sb
+      .from('services')
+      .select('name,price,active')
+      .eq('id', service_id)
+      .maybeSingle();
     svc = r.data;
   }
   if (!svc && service_name) {
-    const r = await sb.from('services').select('name,price').eq('name', service_name).maybeSingle();
+    const r = await sb
+      .from('services')
+      .select('name,price,active')
+      .eq('name', service_name)
+      .maybeSingle();
     svc = r.data;
   }
   if (!svc) return res.status(400).json({ error: 'Unknown service' });
+  if (isServiceHidden(svc))
+    return res.status(409).json({ error: SERVICE_HIDDEN_MESSAGE, code: 'service-hidden' });
   // Recomputed, not taken from the body: js/app.js works out the same figure
   // with applySurcharge() before showing it, so a legitimate enquiry lands on
   // the identical number and a tampered one is simply ignored.
@@ -881,7 +916,7 @@ async function handleZonePrice(req, res) {
 // This does the exact same price derivation handleCreateBooking uses, minus
 // creating anything, so "what will I pay" and "what did they pay" can never
 // drift apart.
-async function handleGetPrice(req, res) {
+export async function handleGetPrice(req, res) {
   const { access_token, service_id, service_name, scheduled_date, address } = req.body || {};
   if (!access_token) return res.status(401).json({ error: 'Sign in required' });
   if (!scheduled_date) return res.status(400).json({ error: 'scheduled_date required' });
@@ -896,14 +931,24 @@ async function handleGetPrice(req, res) {
 
   let svc = null;
   if (service_id) {
-    const r = await sb.from('services').select('name,price').eq('id', service_id).maybeSingle();
+    const r = await sb
+      .from('services')
+      .select('name,price,active')
+      .eq('id', service_id)
+      .maybeSingle();
     svc = r.data;
   }
   if (!svc && service_name) {
-    const r = await sb.from('services').select('name,price').eq('name', service_name).maybeSingle();
+    const r = await sb
+      .from('services')
+      .select('name,price,active')
+      .eq('name', service_name)
+      .maybeSingle();
     svc = r.data;
   }
   if (!svc) return res.status(400).json({ error: 'Unknown service' });
+  if (isServiceHidden(svc))
+    return res.status(409).json({ error: SERVICE_HIDDEN_MESSAGE, code: 'service-hidden' });
   const baseServicePrice = applySurcharge(Number(svc.price), scheduled_date);
 
   // Same resolution handleCreateBooking will verify against. An address with
@@ -1079,6 +1124,217 @@ async function handleRemoveCard(req, res) {
   return res.status(200).json({ ok: true });
 }
 
+// ── Booking triage ───────────────────────────────────────────────────────────
+// The short questions a client answers while booking, so the mechanic knows
+// whether he has the right part before he drives out (js/triage-questions.js).
+// The client sends them as { question_id: "answer" }.
+//
+// Everything in that body is the client's word, so this keeps only the ids in
+// TRIAGE_QUESTION_IDS (api/_triage-ids.js: a copy of the catalogue, kept equal
+// by tests/unit/triage-ids-sync.test.js, because api/ imports nothing from js/)
+// and only text, clamped on both axes: 200 characters per answer, 4 KB for the
+// whole object. Nothing here is trusted for pricing, access or anything else -
+// it is a note for a person to read.
+//
+// Returns null, not {}, when nothing survives: "no answers" must not look like
+// an answer.
+//
+// Two details that exist because Postgres is stricter than JSON.stringify:
+//   - jsonb refuses a lone surrogate and U+0000. Either one would fail the
+//     triage UPDATE and lose every answer over one emoji cut in half, so
+//     control characters become a space and the string is made well-formed
+//     BEFORE it is clamped, and the clamp counts code points, not UTF-16 units.
+//     Well-formed is done with a regex, not String.prototype.toWellFormed: that
+//     needs Node 20, neither package.json nor vercel.json pins a runtime, and on
+//     an older one it would throw and cost EVERY booking its triage.
+//   - the 4 KB limit is bytes: a Chinese character is 3 of them, and
+//     `zh` is one of the three languages this app speaks.
+const TRIAGE_MAX_ANSWER_CHARS = 200;
+const TRIAGE_MAX_BYTES = 4096;
+// A high surrogate with no low one after it, or a low one with no high one
+// before it. Each becomes U+FFFD, which is what toWellFormed() does.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+export function sanitizeTriage(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  // Walks the known ids, not the client's keys: an unknown key (or a
+  // `__proto__`) is never even looked at.
+  for (const id of TRIAGE_QUESTION_IDS) {
+    if (!Object.prototype.hasOwnProperty.call(raw, id)) continue;
+    const value = raw[id];
+    if (typeof value !== 'string') continue;
+    const answer = Array.from(
+      value
+        .replace(LONE_SURROGATE, '\uFFFD')
+        .replace(/\p{Cc}/gu, ' ')
+        .trim()
+    )
+      .slice(0, TRIAGE_MAX_ANSWER_CHARS)
+      .join('')
+      .trim();
+    if (!answer) continue;
+    out[id] = answer;
+    if (Buffer.byteLength(JSON.stringify(out)) > TRIAGE_MAX_BYTES) {
+      // Whole answers go, never half of one: what is left is complete.
+      delete out[id];
+      break;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// ── The triage photo ─────────────────────────────────────────────────────────
+// The photo the client takes of their own bike while booking, so the mechanic
+// can see which part he needs before he loads the van. OPTIONAL by design (the
+// owner decided that), which makes the rule here absolute: a photo must never
+// be able to turn over a booking or a charge. Every failure below ends in a
+// console.warn and a return, after the row already exists.
+//
+// It arrives as base64 IN THE BODY, not through a signed upload URL. The URL
+// shape would need an ANONYMOUS endpoint handing out upload URLs - anyone could
+// ask for thousands and fill the storage with orphans nothing sweeps - and a
+// photo written to a staging folder whose move then failed would sit where
+// jobPhotoPath() refuses to sign it: photo stored, booking fine, and Diego
+// unable to see it with nothing saying why. The base64 shape is already in
+// production in this repo for an anonymous client: the review photo in
+// handleClientReview, same bucket, same service key.
+//
+// NEVER the public bucket when the private one is missing. The mechanic flow
+// falls back there because that behaviour predates the private bucket; here
+// there is nothing to preserve, and a triage photo can show the client's house
+// or their street.
+const TRIAGE_PHOTO_MAX_BYTES = 3_000_000;
+const TRIAGE_PHOTO_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/i;
+const TRIAGE_PHOTO_BARE_BASE64 = /^[A-Za-z0-9+/\s]+={0,2}$/;
+// Four seconds, the same bound and the same reason as step 5b's only other
+// pre-response network call (`geocodeAddress`'s `timeoutMs = 4000`,
+// api/_eta.js). This upload is awaited BEFORE the booking's 200 goes out, so a
+// Storage that never answers - not one that fails, one that never answers -
+// would hold the response until Vercel kills the function: the customer sees an
+// error after paying, with a booking that does exist, and books again.
+const TRIAGE_PHOTO_UPLOAD_TIMEOUT_MS = 4000;
+
+// Do the decoded bytes start like an image? The stored object is ALWAYS
+// `.jpg` / `image/jpeg` by design (the extension and the content type are
+// fixed, never taken from what was sent), so this is NOT content negotiation:
+// it is a sanity check on the bytes. Without it, the bare-base64 branch takes
+// any string in the base64 alphabet - base64 of HTML with a `<script>` went
+// through and was written as `.jpg`, which ends as a broken `<img>` in Admin.
+// The types are the ones this project already allows for a job photo
+// (JOB_PHOTO_TYPES in api/_job-photos.js): jpeg, png, webp, heic, heif.
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+function triagePhotoLooksLikeImage(b) {
+  // JPEG: SOI plus the start of the first marker.
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return true;
+  // PNG signature.
+  if (b.subarray(0, 8).equals(PNG_SIGNATURE)) return true;
+  // WEBP: a RIFF container whose form type is WEBP.
+  if (
+    b.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    b.subarray(8, 12).toString('latin1') === 'WEBP'
+  )
+    return true;
+  // HEIC/HEIF: an ISO-BMFF `ftyp` box. The brand that follows has to be a
+  // still-image one: an MP4 video is the same box with a different brand, and
+  // it would be stored as `.jpg` and show as a broken image too.
+  if (b.subarray(4, 8).toString('latin1') === 'ftyp')
+    return /^(hei|hev|mif|msf)/.test(b.subarray(8, 12).toString('latin1'));
+  return false;
+}
+
+// The decoded bytes, or null with a reason in the log. The client already caps
+// the size before sending, but the client can lie, so the cap is checked again
+// here on what actually decoded.
+function triagePhotoBuffer(raw) {
+  // No photo is the normal case - nothing to report.
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw !== 'string' || !raw.trim()) {
+    console.warn('[create-booking] triage photo ignored: not a string');
+    return null;
+  }
+  const value = raw.trim();
+  const body = TRIAGE_PHOTO_DATA_URL.test(value)
+    ? value.slice(value.indexOf(',') + 1)
+    : TRIAGE_PHOTO_BARE_BASE64.test(value)
+      ? value
+      : null;
+  if (body === null) {
+    console.warn('[create-booking] triage photo ignored: not an image payload');
+    return null;
+  }
+  const buffer = Buffer.from(body, 'base64');
+  if (!buffer.length) {
+    console.warn('[create-booking] triage photo ignored: decoded to nothing');
+    return null;
+  }
+  if (buffer.length > TRIAGE_PHOTO_MAX_BYTES) {
+    console.warn(
+      `[create-booking] triage photo ignored: ${buffer.length} bytes is over the ${TRIAGE_PHOTO_MAX_BYTES} cap`
+    );
+    return null;
+  }
+  if (!triagePhotoLooksLikeImage(buffer)) {
+    console.warn('[create-booking] triage photo ignored: the bytes are not an image');
+    return null;
+  }
+  return buffer;
+}
+
+// Uploads it and, only if that worked, stores the REFERENCE on the row. The
+// extension and the content type are fixed, never taken from what was sent
+// (the rule JOB_PHOTO_TYPES and js/mechanic.js safeImageUpload already follow,
+// docs/PENDIENTES.md 104).
+async function storeTriagePhoto(sb, bookingId, raw, serviceKey) {
+  const buffer = triagePhotoBuffer(raw);
+  if (!buffer) return;
+  const ref = triagePhotoRef(bookingId);
+  // The round trip is the property that matters: what is stored has to be
+  // signable for THIS booking, or the photo is invisible in Admin.
+  const path = ref && jobPhotoPath(ref, bookingId);
+  if (!path) {
+    console.warn(`[create-booking] triage photo ignored: no signable path for ${bookingId}`);
+    return;
+  }
+  // The signal releases the request; the race is the bound that decides,
+  // because a promise that never settles at all would hang past any signal.
+  // A rejection lands in step 5d's catch - 200 plus a console.warn - which is
+  // the same place a thrown fetch already lands.
+  let timer;
+  const up = await Promise.race([
+    fetch(`${SUPABASE_URL}/storage/v1/object/${JOB_PHOTO_BUCKET}/${path}`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'image/jpeg',
+        'x-upsert': 'true',
+      },
+      body: buffer,
+      signal: AbortSignal.timeout(TRIAGE_PHOTO_UPLOAD_TIMEOUT_MS),
+    }).finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(`the triage photo upload timed out after ${TRIAGE_PHOTO_UPLOAD_TIMEOUT_MS}ms`)
+          ),
+        TRIAGE_PHOTO_UPLOAD_TIMEOUT_MS
+      );
+    }),
+  ]);
+  if (!up.ok) {
+    console.warn(
+      `[create-booking] triage photo upload failed (HTTP ${up.status}) - the booking is ` +
+        `unaffected and the photo is lost. On a 404 the ${JOB_PHOTO_BUCKET} bucket does not ` +
+        `exist yet: create it, private, as docs/RUNBOOK-SQL.md 0.b2 says.`
+    );
+    return;
+  }
+  const { error } = await sb.from('bookings').update({ triage_photo_ref: ref }).eq('id', bookingId);
+  if (error) console.warn('[create-booking] could not store the triage photo ref:', error.message);
+}
+
 // ── Server-authoritative booking creation ────────────────────────────────────
 // Price comes from the DB (never the client). Payment is verified with Stripe
 // before a non-admin booking is created. The admin test account bypasses payment.
@@ -1106,6 +1362,12 @@ export async function handleCreateBooking(req, res) {
     // instead of inserting a new one. See api/_slot-hold.js for why.
     hold_only,
     hold_booking_id,
+    // The booking triage: { question_id: answer }. Untrusted - see
+    // sanitizeTriage. Stored by step 5c, NOT in `row`.
+    triage,
+    // The client's photo of their own bike, as base64. Untrusted and optional -
+    // see "The triage photo" above. Uploaded by step 5d, NOT in `row`.
+    triage_photo,
   } = req.body;
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
   if (!scheduled_date || !scheduled_time)
@@ -1176,6 +1438,11 @@ export async function handleCreateBooking(req, res) {
   // Not for the admin: Diego entering a booking by hand is him deciding to
   // serve it, which is the one case the setting should not override.
   if (!isAdmin) {
+    if (isClosedDay(scheduled_date)) {
+      return res.status(409).json({
+        error: 'We are closed on Sundays - please pick a day from Monday to Saturday.',
+      });
+    }
     const shut = await closedUntil(SERVICE_KEY);
     if (shut && scheduled_date < shut) {
       return res.status(409).json({
@@ -1189,7 +1456,7 @@ export async function handleCreateBooking(req, res) {
   if (service_id) {
     const r = await sb
       .from('services')
-      .select('id,name,price,duration_max')
+      .select('id,name,price,duration_max,active')
       .eq('id', service_id)
       .maybeSingle();
     svc = r.data;
@@ -1197,12 +1464,49 @@ export async function handleCreateBooking(req, res) {
   if (!svc && service_name) {
     const r = await sb
       .from('services')
-      .select('id,name,price,duration_max')
+      .select('id,name,price,duration_max,active')
       .eq('name', service_name)
       .maybeSingle();
     svc = r.data;
   }
   if (!svc) return res.status(400).json({ error: 'Unknown service' });
+  // 2a. Hidden in Admin. The hold runs this before any charge; a card can only
+  // have been charged if the service was hidden in the minute between the two,
+  // and then the money goes back - same as the long-service rule below.
+  if (isServiceHidden(svc)) {
+    if (payment_intent_id) {
+      try {
+        await new Stripe(process.env.STRIPE_SECRET_KEY).refunds.create({
+          payment_intent: payment_intent_id,
+        });
+      } catch (e) {
+        console.error('[create-booking] hidden-service refund failed:', e.message);
+      }
+    }
+    return res.status(409).json({
+      error: SERVICE_HIDDEN_MESSAGE + (payment_intent_id ? ' Your payment has been refunded.' : ''),
+      code: 'service-hidden',
+    });
+  }
+  // 2b. A job must finish by 5pm (see isLongServiceTooLate). Before any
+  // charge: the hold runs this first, so normally no card has been touched.
+  if (isLongServiceTooLate(svc.duration_max, scheduled_time)) {
+    if (payment_intent_id) {
+      try {
+        await new Stripe(process.env.STRIPE_SECRET_KEY).refunds.create({
+          payment_intent: payment_intent_id,
+        });
+      } catch (e) {
+        console.error('[create-booking] long-service refund failed:', e.message);
+      }
+    }
+    return res.status(409).json({
+      error:
+        longServiceMessage(svc.duration_max) +
+        (payment_intent_id ? ' Your payment has been refunded.' : ''),
+      code: 'long-service-cutoff',
+    });
+  }
   // Sunday/NSW public holiday surcharge (+20%, confirmed with Diego) - applied
   // to both components so the itemized quote stays honest line-by-line rather
   // than a mystery lump surcharge.
@@ -1630,6 +1934,44 @@ export async function handleCreateBooking(req, res) {
     console.error('[create-booking] geocode step failed:', e.message);
   }
 
+  // 5c. Store the triage answers. The same reasoning as 5b, and stricter,
+  // because here the cost of getting it wrong is that nobody can book.
+  //
+  // scripts/add-triage-columns.sql is run by hand in the Supabase dashboard,
+  // so this code can reach production before the `triage` column exists. As a
+  // field of `row` that makes PostgREST reject the whole INSERT (and the hold's
+  // UPDATE, which is the same `row`): not one customer could book. As this
+  // separate UPDATE it costs the triage of that booking and nothing else. The
+  // triage must never be able to break a booking - the same rule goes for
+  // anything later that hangs off it.
+  //
+  // Awaited, not fire-and-forget: a serverless function is frozen once it
+  // responds. Written only when something survived sanitising, so a second call
+  // that carries no answers (the payment after a hold) cannot erase the first.
+  try {
+    const answers = sanitizeTriage(triage);
+    if (answers) {
+      const { error: triageErr } = await sb
+        .from('bookings')
+        .update({ triage: answers })
+        .eq('id', booking.id);
+      if (triageErr) console.error('[create-booking] could not store triage:', triageErr.message);
+    }
+  } catch (e) {
+    console.error('[create-booking] triage step failed:', e.message);
+  }
+
+  // 5d. The client's photo of their bike, if they took one. The same shape as
+  // 5c and for the same reasons - after the row exists, in its own try, so the
+  // worst it can cost is the photo - plus one of its own: it is an upload to
+  // Storage, which can fail in more ways than an UPDATE (no bucket, no network,
+  // a body Storage refuses). See "The triage photo" above.
+  try {
+    await storeTriagePhoto(sb, booking.id, triage_photo, SERVICE_KEY);
+  } catch (e) {
+    console.warn('[create-booking] triage photo step failed:', e.message);
+  }
+
   // 6. Discount/gift code (server-authoritative): atomic consume via RPC -
   // consume_discount_code() does the check-and-increment in one guarded
   // UPDATE, so two concurrent bookings can't both pass the "still has uses
@@ -1660,6 +2002,25 @@ export async function handleCreateBooking(req, res) {
         .from('bookings')
         .update({ discount_applied: codeDiscount, discount_code: code })
         .eq('id', booking.id);
+      // A gift card is not a discount: it is money the client paid when the
+      // card was bought, and the sale happens now, on this job. Finance adds
+      // gift_applied back into revenue (anBookingRevenue in js/admin.js), so a
+      // job paid with a gift card is still a sale in the BAS. Written on its
+      // own so a missing column (scripts/add-gift-applied.sql not run) can
+      // never cost the discount itself.
+      if (code.startsWith('GIFT-')) {
+        const { error: giftErr } = await sb
+          .from('bookings')
+          .update({ gift_applied: codeDiscount })
+          .eq('id', booking.id);
+        if (giftErr) console.error('[create-booking] gift_applied not recorded:', giftErr.message);
+        const { error: ledgerErr } = await sb
+          .from('gift_cards')
+          .update({ status: 'redeemed', redeemed_at: new Date().toISOString() })
+          .eq('code', code);
+        if (ledgerErr)
+          console.error('[create-booking] gift card not marked redeemed:', ledgerErr.message);
+      }
     }
   }
 
@@ -1896,7 +2257,7 @@ async function handleMechanic(req, res) {
   });
 }
 
-async function handleMechanicJobs(req, res) {
+export async function handleMechanicJobs(req, res) {
   const auth = await authMechanic(req);
   if (auth.error) return res.status(auth.status).json({ error: auth.error });
 
@@ -1981,6 +2342,21 @@ async function handleMechanicJobs(req, res) {
           client_has_card_on_file: !!p?.stripe_default_payment_method_id,
         };
       });
+    }
+  }
+
+  // How long each job runs, so the app can show when it should finish (Diego,
+  // 26-oct-2026). Bookings store the service NAME; a renamed or deleted
+  // service just gets no end time.
+  if (jobs.length) {
+    const svcResp = await fetch(`${SUPABASE_URL}/rest/v1/services?select=name,duration_max`, {
+      headers: hdrs,
+    });
+    if (svcResp.ok) {
+      const durations = new Map((await svcResp.json()).map((s) => [s.name, s.duration_max]));
+      jobs = jobs.map((j) => ({ ...j, duration_max: durations.get(j.service_name) ?? null }));
+    } else {
+      console.error('[mechanic-jobs] service durations unavailable:', svcResp.status);
     }
   }
 
@@ -2287,7 +2663,7 @@ async function handleMechanicChecklist(req, res) {
   return res.status(200).json({ ok: true });
 }
 
-async function handleMechanicComplete(req, res) {
+export async function handleMechanicComplete(req, res) {
   const {
     booking_id,
     mechanic_notes,
@@ -2570,10 +2946,22 @@ async function handleMechanicComplete(req, res) {
       const qty = parseInt(p?.qty, 10);
       if (!p?.id || !Number.isFinite(qty) || qty <= 0) continue;
       if (costLookupOk) partsCostActual += qty * (costById.get(p.id) || 0);
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/decrement_part_stock`, {
+      // adjust_part_stock (negative delta) instead of decrement_part_stock: it
+      // does the same atomic, non-negative decrement AND writes a job_used row
+      // to stock_movements with this booking's id, so cancelling the job later
+      // can return exactly what it took (revertJobStock). Same return shape
+      // (id, name, new_stock, min_stock) plus `applied`, so the low-stock check
+      // below is unchanged.
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/adjust_part_stock`, {
         method: 'POST',
         headers: sbHdr,
-        body: JSON.stringify({ p_part_id: p.id, p_qty: qty }),
+        body: JSON.stringify({
+          p_part_id: p.id,
+          p_delta: -qty,
+          p_reason: 'job_used',
+          p_job_id: booking_id,
+          p_created_by: String(auth.mechanic?.name || auth.mechanic?.id || 'mechanic'),
+        }),
       });
       if (!r.ok) continue;
       const row = (await r.json())[0];
@@ -2679,6 +3067,31 @@ async function handleMechanicComplete(req, res) {
     'Content-Type': 'application/json',
     Prefer: 'return=minimal',
   };
+  // Where this job's parts cost is kept. The client can read their own bookings
+  // row (policy bookings_select_own), so since 25-oct-2026 the cost goes to
+  // booking_costs, which only the admin can read - Diego: the client must never
+  // learn what a part cost us. Until scripts/add-booking-costs-private.sql runs,
+  // that table does not exist and the old column takes it, so no cost is lost.
+  if (partsCostActual !== null) {
+    const costResp = await fetch(`${SUPABASE_URL}/rest/v1/booking_costs?on_conflict=booking_id`, {
+      method: 'POST',
+      headers: { ...patchHdr, Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        booking_id,
+        parts_cost: partsCostActual,
+        updated_at: payload.completed_at,
+      }),
+    }).catch((e) => {
+      console.warn('[mechanic-complete] booking_costs write threw:', e.message);
+      return null;
+    });
+    if (costResp?.ok) payload.parts_cost_actual = null;
+    else
+      console.warn(
+        '[mechanic-complete] booking_costs not written, cost kept on bookings:',
+        costResp?.status
+      );
+  }
   let updateResp = await fetch(
     `${SUPABASE_URL}/rest/v1/bookings?id=eq.${encodeURIComponent(booking_id)}`,
     { method: 'PATCH', headers: patchHdr, body: JSON.stringify(payload) }
@@ -2794,7 +3207,7 @@ async function sendCompletionNotifications(args, sbHdr) {
   return { ...summary, skipped };
 }
 
-async function handleClientCancel(req, res) {
+export async function handleClientCancel(req, res) {
   const { access_token, booking_id, client_id } = req.body;
   if (!access_token || !booking_id || !client_id)
     return res.status(400).json({ error: 'access_token, booking_id, client_id required' });
@@ -2809,7 +3222,7 @@ async function handleClientCancel(req, res) {
   if (userData.id !== client_id) return res.status(403).json({ error: 'Forbidden' });
 
   const bkResp = await fetch(
-    `${SUPABASE_URL}/rest/v1/bookings?select=id,status,client_id,client_name,service_name,scheduled_date,scheduled_time,stripe_payment_intent_id,google_event_id&id=eq.${encodeURIComponent(booking_id)}&limit=1`,
+    `${SUPABASE_URL}/rest/v1/bookings?select=id,status,client_id,client_name,client_email,client_lang,service_name,address,scheduled_date,scheduled_time,stripe_payment_intent_id,callout_fee,google_event_id&id=eq.${encodeURIComponent(booking_id)}&limit=1`,
     { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
   );
   if (!bkResp.ok) return res.status(500).json({ error: 'Database error' });
@@ -2858,18 +3271,18 @@ async function handleClientCancel(req, res) {
     });
   }
 
-  // Notify first person on waitlist for this slot (fire-and-forget)
-  notifyWaitlist(SERVICE_KEY, bk.scheduled_date, bk.scheduled_time).catch(() => {});
-
-  // Remove the mechanic's calendar event, if one was ever created (fire-and-forget)
-  if (bk.google_event_id) deleteCalendarEvent(bk.google_event_id).catch(() => {});
-
-  // Auto-refund the $20 callout fee for >=24h notice (per terms.html section 6),
-  // then tell Diego the outcome (fire-and-forget - never block the client's
-  // cancel response on this).
-  notifyAdminCancellation(bk, SERVICE_KEY).catch((e) =>
-    console.error('[client-cancel] refund/notify failed:', e.message)
-  );
+  // The waitlist, the mechanic's calendar event, and the refund (>=24h notice,
+  // terms.html section 6) with Diego's WhatsApp and the client's email.
+  // Awaited, not fire-and-forget: Vercel can freeze the function once the
+  // response is sent, and a frozen one loses the refund and both messages.
+  // The client's button says "Cancelling..." for the second or two this takes.
+  await Promise.allSettled([
+    notifyWaitlist(SERVICE_KEY, bk.scheduled_date, bk.scheduled_time),
+    bk.google_event_id ? deleteCalendarEvent(bk.google_event_id) : null,
+    notifyAdminCancellation(bk, SERVICE_KEY).catch((e) =>
+      console.error('[client-cancel] refund/notify failed:', e.message)
+    ),
+  ]);
 
   return res.status(200).json({ ok: true });
 }
@@ -2917,40 +3330,94 @@ async function notifyAdminCancellation(bk, SERVICE_KEY) {
 
   let refunded = false;
   let refundAttempted = false;
+  // The visit fee is the zone's ($35, $45, $60...), not the flat $20 this
+  // message used to quote. Stripe says what it actually gave back; the
+  // booking's own fee is what Diego has to refund by hand if Stripe failed.
+  let refundAmount = Number(bk.callout_fee) || 0;
   if (eligibleForRefund && bk.stripe_payment_intent_id && process.env.STRIPE_SECRET_KEY) {
     refundAttempted = true;
     try {
-      await new Stripe(process.env.STRIPE_SECRET_KEY).refunds.create({
+      const refund = await new Stripe(process.env.STRIPE_SECRET_KEY).refunds.create({
         payment_intent: bk.stripe_payment_intent_id,
       });
       refunded = true;
+      if (Number(refund?.amount) > 0) refundAmount = refund.amount / 100;
     } catch (e) {
       console.error('[client-cancel] Stripe refund failed:', e.message);
     }
   }
 
   const base = SELF_BASE_URL;
-  await fetch(`${base}/api/send-message?channel=whatsapp`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-internal-token': process.env.INTERNAL_API_SECRET || '',
-    },
-    body: JSON.stringify({
-      to: '0433963250',
-      template: 'client_cancelled',
-      data: {
-        clientName: bk.client_name || 'Cliente',
-        service: bk.service_name || 'Servicio',
-        date: bk.scheduled_date,
-        time: bk.scheduled_time,
-        hours,
-        refund: eligibleForRefund,
-        refunded,
-        refundAttempted,
+  const charged = !!bk.stripe_payment_intent_id;
+  // Side by side, so a WhatsApp that fails cannot keep the client's email
+  // from going out, nor the other way round.
+  await Promise.allSettled([
+    fetch(`${base}/api/send-message?channel=whatsapp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-token': process.env.INTERNAL_API_SECRET || '',
       },
+      body: JSON.stringify({
+        to: '0433963250',
+        template: 'client_cancelled',
+        data: {
+          clientName: bk.client_name || 'Cliente',
+          service: bk.service_name || 'Servicio',
+          date: bk.scheduled_date,
+          time: bk.scheduled_time,
+          hours,
+          refund: eligibleForRefund,
+          refunded,
+          refundAttempted,
+          amount: refundAmount,
+          charged,
+        },
+      }),
     }),
-  });
+    emailClientCancellation(bk, {
+      cancelReason: 'client',
+      // What happened to the fee, not what the policy says should: a refund
+      // Stripe refused is 'contact' - Diego does it by hand.
+      refundState: !charged ? '' : !eligibleForRefund ? 'late' : refunded ? 'refunded' : 'contact',
+      refundAmount,
+    }),
+  ]);
+}
+
+// The client's copy of a cancellation, in their language. Until 01-nov-2026
+// the template existed and nothing sent it: a cancelled client heard nothing.
+// Returns whether Resend took it, so the admin can be told when it did not.
+async function emailClientCancellation(bk, { cancelReason, refundState, refundAmount }) {
+  if (!bk.client_email) return false;
+  try {
+    const r = await fetch(`${SELF_BASE_URL}/api/send-email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-token': process.env.INTERNAL_API_SECRET || '',
+      },
+      body: JSON.stringify({
+        type: 'cancellation_client',
+        to: bk.client_email,
+        name: bk.client_name || bk.client_email.split('@')[0],
+        service: bk.service_name || '',
+        date: bk.scheduled_date || '',
+        time: bk.scheduled_time || '',
+        address: bk.address || '',
+        bookingId: bk.id,
+        lang: ['en', 'es', 'zh'].includes(bk.client_lang) ? bk.client_lang : 'en',
+        cancelReason,
+        refundState,
+        refundAmount,
+      }),
+    });
+    if (!r.ok) console.error('[cancel] client email failed:', bk.id, r.status);
+    return r.ok;
+  } catch (e) {
+    console.error('[cancel] client email threw:', bk.id, e.message);
+    return false;
+  }
 }
 
 async function notifyWaitlist(SERVICE_KEY, date, time) {
@@ -2958,7 +3425,7 @@ async function notifyWaitlist(SERVICE_KEY, date, time) {
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
   const { data: entries } = await sb
     .from('waitlist')
-    .select('id, client_email, client_name, service_name, preferred_date')
+    .select('id, client_id, client_email, client_name, service_name, preferred_date')
     .eq('preferred_date', date)
     .eq('status', 'waiting')
     .contains('preferred_times', [time])
@@ -2968,24 +3435,59 @@ async function notifyWaitlist(SERVICE_KEY, date, time) {
   const entry = entries[0];
   const RESEND_KEY = process.env.RESEND_API_KEY;
   if (!RESEND_KEY) return;
+  // A guest on the list has no profile and gets English.
+  let lang = 'en';
+  if (entry.client_id) {
+    const { data: prof } = await sb
+      .from('profiles')
+      .select('preferred_lang')
+      .eq('id', entry.client_id)
+      .limit(1);
+    lang = prof?.[0]?.preferred_lang || 'en';
+  }
+  const locale = emailLocale(lang);
+  // The name and service were typed by the client when they joined the list.
+  const esc = (s) =>
+    String(s || '').replace(
+      /[<>&"']/g,
+      (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]
+    );
+  // "Wed, 11 Nov", not the "2026-11-11" the column stores.
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, {
+        timeZone: 'UTC',
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      })
+    : esc(date);
+  // "2:30 pm" in English, "14:30" in Spanish - the slot is a 24h HH:MM.
+  const hm = /^(\d{2}):(\d{2})$/.exec(String(time));
+  const at = hm
+    ? new Date(Date.UTC(2000, 0, 1, Number(hm[1]), Number(hm[2]))).toLocaleTimeString(locale, {
+        timeZone: 'UTC',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : esc(time);
+  const svc = esc(entry.service_name);
+  const name = esc(entry.client_name);
   await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
       to: [entry.client_email],
-      subject: `A slot just opened up for ${date}!`,
-      html: `<div style="font-family:Inter,sans-serif;max-width:480px;margin:0 auto;padding:24px">
-        <div style="background:#0D1F3C;border-radius:12px 12px 0 0;padding:20px 24px">
-          <span style="color:#fff;font-weight:800;font-size:18px">Dr. Bike Sydney</span>
-        </div>
-        <div style="border:1px solid #E2E8F0;border-top:none;border-radius:0 0 12px 12px;padding:28px 24px">
-          <p style="font-size:16px;font-weight:700;color:#0D1F3C;margin:0 0 8px">Good news, ${entry.client_name || 'there'}!</p>
-          <p style="color:#475569;margin:0 0 20px">A slot just opened up on <strong>${date}</strong> at <strong>${time}</strong>${entry.service_name ? ' for ' + entry.service_name : ''}. Book now before it fills up again.</p>
-          <a href="https://drbikesydney.com.au" style="display:inline-block;background:#2563EB;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700">Book Now</a>
-          <p style="color:#94A3B8;font-size:12px;margin-top:24px">You're receiving this because you joined the waitlist for ${date}.</p>
-        </div>
-      </div>`,
+      subject: translateEmailSubject(`A slot just opened up for ${day}!`, lang),
+      html: translateEmailHtml(
+        emailFrame({
+          title: name ? `Good news, ${name}!` : 'Good news!',
+          body: `<p style="margin:0 0 24px">A slot just opened up on <strong style="color:${INK}">${day}</strong> at <strong style="color:${INK}">${at}</strong>${svc ? ` &middot; ${svc}` : ''}. Book now before it fills up again.</p>
+          <p style="margin:0 0 24px">${emailButton('https://drbikesydney.com.au', 'Book now')}</p>
+          <p style="margin:0;font-size:12px;color:${FAINT}">You're receiving this because you joined the waitlist for ${day}.</p>`,
+        }),
+        lang
+      ),
     }),
   });
   await sb
@@ -2994,7 +3496,7 @@ async function notifyWaitlist(SERVICE_KEY, date, time) {
     .eq('id', entry.id);
 }
 
-async function handleJoinWaitlist(req, res) {
+export async function handleJoinWaitlist(req, res) {
   const { access_token, client_id, email, name, date, preferred_times, service_name } = req.body;
   if (!email || !date || !Array.isArray(preferred_times) || !preferred_times.length)
     return res.status(400).json({ error: 'email, date, preferred_times required' });
@@ -3003,6 +3505,7 @@ async function handleJoinWaitlist(req, res) {
 
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
   let uid = null;
+  let authEmail = '';
   let clientName = name || '';
 
   if (access_token) {
@@ -3012,6 +3515,7 @@ async function handleJoinWaitlist(req, res) {
     if (userResp.ok) {
       const u = await userResp.json();
       uid = u.id || null;
+      authEmail = u.email || '';
       clientName = clientName || u.user_metadata?.full_name || u.user_metadata?.name || '';
     }
   }
@@ -3028,7 +3532,7 @@ async function handleJoinWaitlist(req, res) {
     if (existing?.length) return res.status(200).json({ ok: true, already: true });
   }
 
-  await sb.from('waitlist').insert([
+  const { error: insErr } = await sb.from('waitlist').insert([
     {
       client_id: uid,
       client_name: clientName,
@@ -3039,6 +3543,42 @@ async function handleJoinWaitlist(req, res) {
       status: 'waiting',
     },
   ]);
+  if (insErr) {
+    console.error('[waitlist] insert failed:', insErr.message);
+    return res.status(500).json({ error: 'Could not join the waitlist - please try again.' });
+  }
+
+  // The confirmation template existed and nothing sent it until 01-nov-2026.
+  // It goes to the signed-in account's own address, never to the body's
+  // `email`: that is whatever the caller typed, and this must not become a way
+  // to make us mail strangers. Awaited - Vercel can freeze the function once
+  // the response is out.
+  if (uid && authEmail) {
+    const { data: prof } = await sb
+      .from('profiles')
+      .select('preferred_lang')
+      .eq('id', uid)
+      .limit(1);
+    const lang = prof?.[0]?.preferred_lang;
+    await fetch(`${SELF_BASE_URL}/api/send-email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-token': process.env.INTERNAL_API_SECRET || '',
+      },
+      body: JSON.stringify({
+        type: 'waitlist_confirmation',
+        to: authEmail,
+        name: clientName || authEmail.split('@')[0],
+        date,
+        lang: ['en', 'es', 'zh'].includes(lang) ? lang : 'en',
+      }),
+    })
+      .then((r) => {
+        if (!r.ok) console.error('[waitlist] confirmation email failed:', r.status);
+      })
+      .catch((e) => console.error('[waitlist] confirmation email threw:', e.message));
+  }
 
   return res.status(200).json({ ok: true });
 }
@@ -3149,6 +3689,8 @@ async function handleRequestPasswordReset(req, res) {
     }
 
     const actionLink = data.properties.action_link;
+    // The language of the page the reset was asked from.
+    const lang = req.body?.lang;
     const emailResp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -3158,8 +3700,9 @@ async function handleRequestPasswordReset(req, res) {
       body: JSON.stringify({
         from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
         to: [cleanEmail],
-        subject: '🔐 Reset your Dr. Bike Sydney password',
-        html: `<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08)">
+        subject: translateEmailSubject('🔐 Reset your Dr. Bike Sydney password', lang),
+        html: translateEmailHtml(
+          `<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08)">
           <div style="background:#2563EB;padding:32px 28px;text-align:center">
             <div style="display:inline-block;background:#fff;border-radius:14px;padding:10px 18px;margin-bottom:14px">
               <img src="https://drbikesydney.com.au/images/logo-db.png" alt="Dr. Bike Sydney" height="26" style="display:block;width:auto">
@@ -3186,6 +3729,8 @@ async function handleRequestPasswordReset(req, res) {
             <p style="font-size:11px;color:#D1D5DB;margin:0">ABN: 87 654 025 287 · contact@drbikesydney.com.au</p>
           </div>
         </div>`,
+          lang
+        ),
       }),
     });
     if (!emailResp.ok)
@@ -3196,7 +3741,7 @@ async function handleRequestPasswordReset(req, res) {
   return genericOk();
 }
 
-async function handleApplyReferral(req, res) {
+export async function handleApplyReferral(req, res) {
   const { access_token, referral_code } = req.body;
   if (!access_token || !referral_code)
     return res.status(400).json({ error: 'access_token and referral_code required' });
@@ -3252,20 +3797,73 @@ async function handleApplyReferral(req, res) {
       .eq('id', user.id),
   ]);
 
+  // Tell the referrer. The template existed and nothing sent it until
+  // 01-nov-2026. Read apart from the lookup above and allowed to fail: a
+  // missing column here must cost the email, never the referral itself.
+  const { data: refRows } = await sb
+    .from('profiles')
+    .select('email, full_name, preferred_lang')
+    .eq('id', referrer.id)
+    .limit(1);
+  const ref = refRows?.[0];
+  if (ref?.email) {
+    await fetch(`${SELF_BASE_URL}/api/send-email`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-token': process.env.INTERNAL_API_SECRET || '',
+      },
+      body: JSON.stringify({
+        type: 'referral_success',
+        to: ref.email,
+        name: String(ref.full_name || '').split(' ')[0] || ref.email.split('@')[0],
+        // "Maria G.", not the friend's full name or address.
+        // No name: the template says "a friend" - not shortClientName's
+        // "Dr. Bike client", which is meant for public reviews.
+        friendName:
+          user.user_metadata?.full_name || user.user_metadata?.name
+            ? shortClientName(user.user_metadata?.full_name || user.user_metadata?.name)
+            : '',
+        referralCount: (referrer.referral_count || 0) + 1,
+        lang: ['en', 'es', 'zh'].includes(ref.preferred_lang) ? ref.preferred_lang : 'en',
+      }),
+    })
+      .then((r) => {
+        if (!r.ok) console.error('[referral] referrer email failed:', r.status);
+      })
+      .catch((e) => console.error('[referral] referrer email threw:', e.message));
+  }
+
   return res.status(200).json({ ok: true, credit: CREDIT });
 }
 
 // Shared by handleClientReschedule and handleAdminReschedule so the two can
 // never disagree about what a reschedule is allowed to do. `bk` needs id,
-// status, google_event_id, service_name, address, van_number.
+// status, google_event_id, service_name, address, van_number, callout_fee,
+// and - for the history row and the client's email - scheduled_date,
+// scheduled_time, client_email, client_name, client_lang. RESCHEDULE_BOOKING_COLS
+// below is that list, so both callers select the same thing.
 //
 // Neither caller checked isSlotBlocked before this (docs/PENDIENTES.md 21.8
 // closed that hole for NEW bookings via handleCreateBooking, but moving an
 // EXISTING one was never wired to it) - a reschedule could land a booking
 // on a slot the admin had specifically blocked, same gap, different door.
-async function rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_time) {
+async function rescheduleBookingCore(
+  SERVICE_KEY,
+  bk,
+  scheduled_date,
+  scheduled_time,
+  { byClient = false } = {}
+) {
   if (!['pending', 'confirmed'].includes(bk.status))
     return { ok: false, status: 400, error: 'Booking cannot be rescheduled' };
+  if (byClient && isClosedDay(scheduled_date))
+    return {
+      ok: false,
+      status: 409,
+      error: 'We are closed on Sundays - please pick a day from Monday to Saturday.',
+      code: 'closed-day',
+    };
 
   // Re-derive price + callout fee for the NEW date, same lookups
   // handleCreateBooking uses - previously this only updated date/time, so
@@ -3285,6 +3883,13 @@ async function rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_
     : null;
 
   const neededMin = (svcData?.[0]?.duration_max || DEFAULT_SERVICE_DURATION_MIN) + SLOT_BUFFER_MIN;
+  if (byClient && isLongServiceTooLate(svcData?.[0]?.duration_max, scheduled_time))
+    return {
+      ok: false,
+      status: 409,
+      error: longServiceMessage(svcData?.[0]?.duration_max),
+      code: 'long-service-cutoff',
+    };
   const blockResp = await fetch(
     `${SUPABASE_URL}/rest/v1/availability?select=time_slot,available,van_number&date=eq.${encodeURIComponent(scheduled_date)}`,
     { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
@@ -3300,8 +3905,24 @@ async function rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_
   const { fee: reFee } = await calloutFeeForAddress(bk.address, scheduled_date);
   const newCalloutFee = reFee === null ? Number(bk.callout_fee) || 0 : reFee;
 
+  const oldDate = bk.scheduled_date || null;
+  const oldTime = bk.scheduled_time ? String(bk.scheduled_time).slice(0, 5) : null;
+  const moved = oldDate !== scheduled_date || oldTime !== scheduled_time;
+
   const updatePayload = { scheduled_date, scheduled_time, callout_fee: newCalloutFee };
   if (newServicePrice !== null) updatePayload.service_price = newServicePrice;
+  // The reminders were sent for the OLD time. Left set, a booking moved after
+  // its 3-day or 2-hour reminder went out got none for the new one.
+  if (moved) {
+    updatePayload.reminder_days_sent = false;
+    updatePayload.reminder_2h_sent = false;
+    updatePayload.noshow_alert_sent = false;
+  }
+  // Diego, 01-nov-2026: confirmed only when the admin accepts the time. A move
+  // made from the admin IS that acceptance; one made by the client goes back
+  // to 'pending' until he confirms it.
+  if (!byClient) updatePayload.status = 'confirmed';
+  else if (moved) updatePayload.status = 'pending';
 
   const updateResp = await fetch(
     `${SUPABASE_URL}/rest/v1/bookings?id=eq.${encodeURIComponent(bk.id)}`,
@@ -3339,10 +3960,116 @@ async function rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_
     }).catch(() => {});
   }
 
-  return { ok: true };
+  // What was saved, so the client's app can show it without a reload: a
+  // client's move is 'pending' now, and the fees are the new day's.
+  const saved = {
+    status: updatePayload.status || bk.status,
+    scheduled_date,
+    scheduled_time,
+    callout_fee: newCalloutFee,
+    ...(newServicePrice !== null ? { service_price: newServicePrice } : {}),
+  };
+
+  if (!moved) return { ok: true, emailed: false, booking: saved };
+
+  // History (scripts/add-booking-reschedules.sql). Run by hand, so the table
+  // can be missing for a while: that costs the record, never the reschedule.
+  const histResp = await fetch(`${SUPABASE_URL}/rest/v1/booking_reschedules`, {
+    method: 'POST',
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify({
+      booking_id: bk.id,
+      old_date: oldDate,
+      old_time: oldTime,
+      new_date: scheduled_date,
+      new_time: scheduled_time,
+      changed_by: byClient ? 'client' : 'admin',
+    }),
+  }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+  if (!histResp.ok)
+    console.error(
+      '[reschedule] history not recorded:',
+      bk.id,
+      histResp.status,
+      (await histResp.text().catch(() => '')).slice(0, 200)
+    );
+
+  // Until 01-nov-2026 nobody was told: Diego moved Andrew Madry's booking from
+  // the admin and the client found out by asking on WhatsApp. Awaited, not
+  // fire-and-forget - Vercel can freeze the function once the response is
+  // sent - and reported back, so the admin can say whether it went.
+  let emailed = false;
+  if (bk.client_email) {
+    try {
+      const r = await fetch(`${SELF_BASE_URL}/api/send-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-internal-token': process.env.INTERNAL_API_SECRET || '',
+        },
+        body: JSON.stringify({
+          type: 'rescheduled',
+          to: bk.client_email,
+          name: bk.client_name || bk.client_email.split('@')[0],
+          service: bk.service_name,
+          address: bk.address || '',
+          bookingId: bk.id,
+          newDate: scheduled_date,
+          newTime: scheduled_time,
+          oldDate,
+          oldTime,
+          durationMin: svcData?.[0]?.duration_max || DEFAULT_SERVICE_DURATION_MIN,
+          lang: ['en', 'es', 'zh'].includes(bk.client_lang) ? bk.client_lang : 'en',
+          confirmed: !byClient,
+        }),
+      });
+      emailed = r.ok;
+      if (!r.ok) console.error('[reschedule] email failed:', bk.id, r.status);
+    } catch (e) {
+      console.error('[reschedule] email threw:', bk.id, e.message);
+    }
+  }
+
+  // The client's move is now waiting on Diego, so he has to hear about it.
+  if (byClient) {
+    await fetch(`${SELF_BASE_URL}/api/send-message?channel=whatsapp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-token': process.env.INTERNAL_API_SECRET || '',
+      },
+      body: JSON.stringify({
+        to: '0433963250',
+        template: 'client_rescheduled',
+        data: {
+          clientName: bk.client_name || 'Cliente',
+          service: bk.service_name || 'Servicio',
+          oldDate,
+          oldTime,
+          newDate: scheduled_date,
+          newTime: scheduled_time,
+        },
+      }),
+    })
+      .then((r) => {
+        if (!r.ok) console.error('[reschedule] WhatsApp to admin failed:', bk.id, r.status);
+      })
+      .catch((e) => console.error('[reschedule] WhatsApp to admin threw:', bk.id, e.message));
+  }
+
+  return { ok: true, emailed, booking: saved };
 }
 
-async function handleClientReschedule(req, res) {
+const RESCHEDULE_BOOKING_COLS =
+  'id,status,client_id,google_event_id,service_name,address,van_number,callout_fee,' +
+  'scheduled_date,scheduled_time,client_email,client_name,client_lang';
+
+export async function handleClientReschedule(req, res) {
   const { access_token, booking_id, client_id, scheduled_date, scheduled_time } = req.body;
   if (!access_token || !booking_id || !client_id || !scheduled_date || !scheduled_time)
     return res.status(400).json({
@@ -3364,7 +4091,7 @@ async function handleClientReschedule(req, res) {
   if (userData.id !== client_id) return res.status(403).json({ error: 'Forbidden' });
 
   const bkResp = await fetch(
-    `${SUPABASE_URL}/rest/v1/bookings?select=id,status,client_id,google_event_id,service_name,address,van_number&id=eq.${encodeURIComponent(booking_id)}&limit=1`,
+    `${SUPABASE_URL}/rest/v1/bookings?select=${RESCHEDULE_BOOKING_COLS}&id=eq.${encodeURIComponent(booking_id)}&limit=1`,
     { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
   );
   if (!bkResp.ok) return res.status(500).json({ error: 'Database error' });
@@ -3373,9 +4100,11 @@ async function handleClientReschedule(req, res) {
   const bk = bkData[0];
   if (bk.client_id !== client_id) return res.status(403).json({ error: 'Forbidden' });
 
-  const result = await rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_time);
-  if (!result.ok) return res.status(result.status).json({ error: result.error });
-  return res.status(200).json({ ok: true });
+  const result = await rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_time, {
+    byClient: true,
+  });
+  if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
+  return res.status(200).json({ ok: true, emailed: result.emailed, booking: result.booking });
 }
 
 // Admin-side equivalent - the calendar's own reschedule (docs/PENDIENTES.md
@@ -3396,7 +4125,7 @@ async function handleAdminReschedule(req, res) {
 
   const { data: bk, error: bkErr } = await auth.sb
     .from('bookings')
-    .select('id,status,google_event_id,service_name,address,van_number')
+    .select(RESCHEDULE_BOOKING_COLS)
     .eq('id', booking_id)
     .maybeSingle();
   if (bkErr) return res.status(500).json({ error: 'Database error' });
@@ -3404,7 +4133,7 @@ async function handleAdminReschedule(req, res) {
 
   const result = await rescheduleBookingCore(SERVICE_KEY, bk, scheduled_date, scheduled_time);
   if (!result.ok) return res.status(result.status).json({ error: result.error });
-  return res.status(200).json({ ok: true });
+  return res.status(200).json({ ok: true, emailed: result.emailed });
 }
 
 // Admin's "Reassign van" button (docs/PENDIENTES.md 25.2) used to write
@@ -3509,6 +4238,58 @@ async function handleClientHistory(req, res) {
   return res.status(200).json(data || []);
 }
 
+// Give a cancelled job its parts back. Reads what the job actually took from
+// the ledger (its job_used rows) rather than the booking's free-text
+// parts_used, and returns it as job_reverted through the same atomic RPC.
+//
+// Works on the NET per part (job_used + job_reverted so far), not on "has it
+// been reverted before": a job that is cancelled, reopened, completed again
+// and cancelled again owes the second deduction too, and a first version that
+// stopped at the first job_reverted row would have kept it. Idempotent all the
+// same - once a job is given back its net is 0 and a second call does nothing.
+// Returns what it gave back, { [partId]: qty }.
+export async function revertJobStock(bookingId, serviceKey, createdBy = 'revert') {
+  const hdr = {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    'Content-Type': 'application/json',
+  };
+  const returned = {};
+  try {
+    const resp = await fetch(
+      `${SUPABASE_URL}/rest/v1/stock_movements?select=part_id,delta,reason&job_id=eq.${encodeURIComponent(bookingId)}`,
+      { headers: hdr }
+    );
+    // A failed read gives back nothing: guessing would invent stock.
+    if (!resp.ok) return returned;
+    const rows = await resp.json();
+    const net = new Map();
+    for (const r of rows) {
+      if (r.reason !== 'job_used' && r.reason !== 'job_reverted') continue;
+      net.set(r.part_id, (net.get(r.part_id) || 0) + Number(r.delta));
+    }
+    for (const [partId, n] of net) {
+      if (!(n < 0)) continue; // nothing (left) to give back for this part
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/adjust_part_stock`, {
+        method: 'POST',
+        headers: hdr,
+        body: JSON.stringify({
+          p_part_id: partId,
+          p_delta: -n, // exactly what is still out
+          p_reason: 'job_reverted',
+          p_job_id: bookingId,
+          p_created_by: createdBy,
+        }),
+      });
+      if (r.ok) returned[partId] = -n;
+      else console.warn('[revert-stock] RPC failed for part', partId, r.status);
+    }
+  } catch (e) {
+    console.warn('[revert-stock] could not return stock for', bookingId, e.message);
+  }
+  return returned;
+}
+
 async function handleMechanicUpdateStatus(req, res) {
   const { booking_id, status, mechanic_notes } = req.body;
   if (!booking_id || !status)
@@ -3531,15 +4312,23 @@ async function handleMechanicUpdateStatus(req, res) {
     status === 'enroute'
       ? `&or=(mechanic_id.is.null,mechanic_id.eq.${encodeURIComponent(mechanic.id)})`
       : `&mechanic_id=eq.${encodeURIComponent(mechanic.id)}`;
+  // A cancel only matches a job that is not cancelled yet, so the stock
+  // return below fires on the transition itself: a double tap, or two phones
+  // cancelling at once, updates one row once and returns the parts once.
+  const transitionFilter = status === 'cancelled' ? '&status=neq.cancelled' : '';
   const updateResp = await fetch(
-    `${SUPABASE_URL}/rest/v1/bookings?id=eq.${encodeURIComponent(booking_id)}${ownershipFilter}`,
+    `${SUPABASE_URL}/rest/v1/bookings?id=eq.${encodeURIComponent(booking_id)}${ownershipFilter}${transitionFilter}`,
     {
       method: 'PATCH',
       headers: {
         apikey: SERVICE_KEY,
         Authorization: `Bearer ${SERVICE_KEY}`,
         'Content-Type': 'application/json',
-        Prefer: 'return=minimal',
+        // representation (not minimal): we need to know whether a row actually
+        // changed before returning stock, so a mechanic cancelling a job that
+        // is not theirs (ownership filter matches nothing) never triggers a
+        // revert.
+        Prefer: 'return=representation',
       },
       body: JSON.stringify({
         status,
@@ -3553,13 +4342,33 @@ async function handleMechanicUpdateStatus(req, res) {
     console.error('update-status error:', updateResp.status, errText);
     return res.status(500).json({ error: 'Failed to update booking', detail: errText });
   }
+  // Cancelling a job that had been completed must give its parts back. Only on
+  // a real cancel that actually hit a row this mechanic owns; revertJobStock is
+  // idempotent and a no-op when the job never used parts, so the common case
+  // (cancelling a pending job) costs one cheap ledger read and nothing else.
+  if (status === 'cancelled') {
+    const updated = await updateResp.json().catch(() => []);
+    if (Array.isArray(updated) && updated.length) {
+      await revertJobStock(
+        booking_id,
+        SERVICE_KEY,
+        String(mechanic?.name || mechanic?.id || 'mechanic')
+      );
+    }
+  }
   return res.status(200).json({ ok: true });
 }
 
-async function handleMechanicParts(req, res) {
-  const auth = await authMechanic(req);
-  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+// ── Admin inventory, server-side ───────────────────────────────────────────
+// The panel used to read and write parts_inventory straight from the browser
+// with the anon key (relying on RLS). These move it behind the service key -
+// the project rule for elevated writes - and route every stock change through
+// the adjust_part_stock ledger, so the history covers admin moves too, not just
+// what mechanics use.
+export async function handleAdminInventoryList(req, res) {
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
   const resp = await fetch(
     `${SUPABASE_URL}/rest/v1/parts_inventory?select=*&order=category.asc,name.asc`,
     { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
@@ -3568,29 +4377,655 @@ async function handleMechanicParts(req, res) {
   return res.status(200).json(await resp.json());
 }
 
-async function handleMechanicPartsUpdate(req, res) {
+// A non-negative number, or NaN when it is not one. '' and null are "no value",
+// which only nullable fields accept.
+function invNumber(v, { int = false, nullable = false } = {}) {
+  if (v === null || v === '') return nullable ? null : NaN;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || (int && !Number.isInteger(n))) return NaN;
+  return n;
+}
+function invText(v, max) {
+  if (v === null || v === undefined) return null;
+  return String(v).trim().slice(0, max) || null;
+}
+
+export async function handleAdminInventoryUpsert(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const b = req.body || {};
+  const name = typeof b.name === 'string' ? b.name.trim() : '';
+  if (!name) return res.status(400).json({ error: 'name required' });
+  if (name.length > 120) return res.status(400).json({ error: 'name is too long (120 max)' });
+  const who = String(auth.user?.email || 'admin');
+  const sbHdr = {
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${SERVICE_KEY}`,
+    'Content-Type': 'application/json',
+  };
+
+  // Validated here, not trusted from the page: these numbers become the price a
+  // client is charged and the stock-value totals in Finance.
+  const meta = { name };
+  if (b.category !== undefined) meta.category = invText(b.category, 40) || 'General';
+  for (const [f, max] of [
+    ['wheel_size', 20],
+    ['valve_type', 20],
+    ['width_range', 20],
+  ])
+    if (b[f] !== undefined) meta[f] = invText(b[f], max);
+  for (const [f, opts] of [
+    ['min_stock', { int: true }],
+    ['cost_price', {}],
+    ['sell_price', { nullable: true }],
+    ['valve_length_mm', { int: true, nullable: true }],
+  ]) {
+    if (b[f] === undefined) continue;
+    const n = invNumber(b[f], opts);
+    if (Number.isNaN(n))
+      return res.status(400).json({ error: `${f} must be a number of 0 or more` });
+    meta[f] = n;
+  }
+  let stock = null;
+  if (b.stock !== undefined && b.stock !== null && b.stock !== '') {
+    stock = invNumber(b.stock, { int: true });
+    if (Number.isNaN(stock))
+      return res.status(400).json({ error: 'stock must be a whole number of 0 or more' });
+  }
+
+  if (b.id) {
+    // Existing part: metadata is a plain PATCH; a stock change is an auditable
+    // 'adjustment' through the RPC, never a blind overwrite.
+    const up = await fetch(
+      `${SUPABASE_URL}/rest/v1/parts_inventory?id=eq.${encodeURIComponent(b.id)}`,
+      {
+        method: 'PATCH',
+        headers: { ...sbHdr, Prefer: 'return=representation' },
+        body: JSON.stringify(meta),
+      }
+    );
+    if (!up.ok) return res.status(500).json({ error: 'Failed to save part' });
+    const saved = await up.json().catch(() => []);
+    if (!Array.isArray(saved) || !saved.length)
+      return res.status(404).json({ error: 'Part not found - it may have been deleted' });
+    // "Set the stock to N" becomes the difference from what is there now. Read
+    // and adjust are two steps, so a mechanic using the same part in between
+    // makes the final count off by that one use - the ledger still records
+    // every real change, and the admin sees the true number after the reload.
+    if (stock !== null) {
+      // The PATCH above already returned the row, current stock included.
+      const delta = stock - Number(saved[0].stock);
+      if (delta !== 0) {
+        const adj = await fetch(`${SUPABASE_URL}/rest/v1/rpc/adjust_part_stock`, {
+          method: 'POST',
+          headers: sbHdr,
+          body: JSON.stringify({
+            p_part_id: b.id,
+            p_delta: delta,
+            p_reason: 'adjustment',
+            p_created_by: who,
+          }),
+        });
+        if (!adj.ok)
+          return res.status(500).json({ error: 'Part saved, but the stock change failed' });
+      }
+    }
+    return res.status(200).json({ ok: true, id: b.id });
+  }
+
+  // New part: insert with its starting stock, then record the 'initial' movement
+  // (the stock is already set, so log it rather than adjust from zero).
+  const startStock = stock ?? 0;
+  const ins = await fetch(`${SUPABASE_URL}/rest/v1/parts_inventory`, {
+    method: 'POST',
+    headers: { ...sbHdr, Prefer: 'return=representation' },
+    body: JSON.stringify({ ...meta, stock: startStock }),
+  });
+  if (!ins.ok) return res.status(500).json({ error: 'Failed to create part' });
+  const created = (await ins.json())?.[0];
+  if (created?.id && startStock > 0) {
+    await fetch(`${SUPABASE_URL}/rest/v1/stock_movements`, {
+      method: 'POST',
+      headers: { ...sbHdr, Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        part_id: created.id,
+        delta: startStock,
+        reason: 'initial',
+        created_by: who,
+      }),
+    });
+  }
+  return res.status(200).json({ ok: true, id: created?.id || null });
+}
+
+export async function handleAdminInventoryMove(req, res, reason) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const id = req.body?.id;
+  // restock is always positive; adjustment may be either way.
+  const delta =
+    reason === 'restock' ? Math.abs(parseInt(req.body?.qty, 10)) : parseInt(req.body?.delta, 10);
+  if (!id || !Number.isFinite(delta) || delta === 0)
+    return res.status(400).json({ error: 'id and a non-zero amount required' });
+  if (Math.abs(delta) > 10000) return res.status(400).json({ error: 'amount is too large' });
+  // Why it moved (damaged, lost, miscounted, which supplier) - kept with the
+  // movement for the repurchase study. Optional here; the Adjust dialog asks
+  // for it, the quick +/- buttons do not.
+  const note =
+    typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) || null : null;
+  const sbHdr = {
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${SERVICE_KEY}`,
+    'Content-Type': 'application/json',
+  };
+  const call = (withNote) =>
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/adjust_part_stock`, {
+      method: 'POST',
+      headers: sbHdr,
+      body: JSON.stringify({
+        p_part_id: id,
+        p_delta: delta,
+        p_reason: reason,
+        p_created_by: String(auth.user?.email || 'admin'),
+        ...(withNote ? { p_note: note } : {}),
+      }),
+    });
+  let r = await call(!!note);
+  // Before scripts/add-stock-movement-notes.sql runs, the function has no
+  // p_note and PostgREST answers 404 (PGRST202). The stock change matters more
+  // than the note: do it without, and say the note was not kept.
+  let noteKept = !!note;
+  if (note && r.status === 404) {
+    r = await call(false);
+    noteKept = false;
+  }
+  if (!r.ok) return res.status(500).json({ error: 'Failed to update stock' });
+  const row = (await r.json())?.[0];
+  if (!row) return res.status(404).json({ error: 'Part not found' });
+  return res
+    .status(200)
+    .json({ ok: true, new_stock: row.new_stock, applied: row.applied, note_kept: noteKept });
+}
+
+// One part's whole stock history, newest first, with the job each use belongs
+// to - the raw material of the repurchase study.
+export async function handleAdminInventoryHistory(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const id = req.body?.id;
+  if (!id) return res.status(400).json({ error: 'id required' });
+  const hdr = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+  // select=* so the note shows once its column exists, and nothing breaks before.
+  const mv = await fetch(
+    `${SUPABASE_URL}/rest/v1/stock_movements?select=*&part_id=eq.${encodeURIComponent(id)}&order=created_at.desc&limit=200`,
+    { headers: hdr }
+  );
+  if (!mv.ok) return res.status(500).json({ error: 'Failed to load the history' });
+  const rows = (await mv.json()) || [];
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const jobIds = [...new Set(rows.map((r) => r.job_id).filter((j) => UUID.test(j || '')))];
+  const jobs = new Map();
+  if (jobIds.length) {
+    const bk = await fetch(
+      `${SUPABASE_URL}/rest/v1/bookings?select=id,client_name,service_name,scheduled_date&id=in.(${jobIds.map((j) => `"${j}"`).join(',')})`,
+      { headers: hdr }
+    );
+    if (bk.ok) for (const b of (await bk.json()) || []) jobs.set(b.id, b);
+    else console.warn('[inventory-history] booking lookup failed:', bk.status);
+  }
+  return res.status(200).json({
+    movements: rows.map((r) => ({
+      at: r.created_at,
+      delta: r.delta,
+      reason: r.reason,
+      by: r.created_by || null,
+      note: r.note ?? null,
+      job: r.job_id
+        ? {
+            id: r.job_id,
+            client_name: jobs.get(r.job_id)?.client_name || null,
+            service_name: jobs.get(r.job_id)?.service_name || null,
+            date: jobs.get(r.job_id)?.scheduled_date || null,
+          }
+        : null,
+    })),
+  });
+}
+
+// Finance's income beyond jobs (Diego, 25-oct-2026): until now Revenue and the
+// BAS added up bookings only, so a member's monthly fee and a shop sale - both
+// real sales - were in neither.
+//
+// - Memberships: read from Stripe, the only place the money is recorded. The
+//   webhook's invoice.paid marks the member active and stores no amount, so
+//   there is no table to sum. Each paid subscription invoice counts on the day
+//   it was PAID (status_transitions.paid_at), like jobs count on the day they
+//   were finished.
+// - Shop: live orders (never test-mode ones) that are paid or further along,
+//   dated by paid_at. A refunded order is out, same rule as the shop's own
+//   sales report (SOLD in api/_shop-admin.js).
+//
+// Each half answers for itself: if Stripe cannot be reached the shop still
+// comes back, and the screen says which part is missing instead of showing a
+// smaller number as if it were complete.
+const FINANCE_SHOP_SOLD = ['paid', 'ordered', 'packed', 'sent', 'delivered'];
+
+export async function handleAdminFinanceIncome(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const from = new Date(req.body?.from);
+  const to = new Date(req.body?.to);
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from)
+    return res.status(400).json({ error: 'from and to (ISO instants, from < to) required' });
+  const inRange = (iso) => {
+    const t = new Date(iso).getTime();
+    return Number.isFinite(t) && t >= from.getTime() && t < to.getTime();
+  };
+  const r2 = (n) => Math.round(n * 100) / 100;
+
+  const memberships = await (async () => {
+    if (!process.env.STRIPE_SECRET_KEY)
+      return { available: false, reason: 'Stripe is not configured' };
+    try {
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+      const items = [];
+      // An invoice is created a moment before it is paid; a renewal that
+      // retried for a few days was created earlier still. 40 days back covers
+      // that, and paid_at decides which period it belongs to.
+      const params = {
+        status: 'paid',
+        created: {
+          gte: Math.floor(from.getTime() / 1000) - 40 * 86400,
+          lt: Math.floor(to.getTime() / 1000),
+        },
+        limit: 100,
+      };
+      for await (const inv of stripe.invoices.list(params)) {
+        const sub = inv.parent?.subscription_details?.subscription ?? inv.subscription ?? null;
+        if (!sub) continue; // one-off invoices are not membership fees
+        const paidAt = inv.status_transitions?.paid_at
+          ? new Date(inv.status_transitions.paid_at * 1000).toISOString()
+          : null;
+        const amount = (Number(inv.amount_paid) || 0) / 100;
+        if (!paidAt || !inRange(paidAt) || amount <= 0) continue;
+        items.push({
+          date: paidAt,
+          name: inv.customer_name || '',
+          email: inv.customer_email || '',
+          description: inv.lines?.data?.[0]?.description || 'Membership',
+          amount: r2(amount),
+        });
+      }
+      items.sort((a, b) => a.date.localeCompare(b.date));
+      return { available: true, total: r2(items.reduce((s, i) => s + i.amount, 0)), items };
+    } catch (e) {
+      console.error('[admin-finance-income] Stripe read failed:', e.message);
+      return { available: false, reason: 'Stripe could not be read: ' + e.message };
+    }
+  })();
+
+  const shop = await (async () => {
+    const { data, error } = await auth.sb
+      .from('shop_orders')
+      .select('id,status,mode,total,paid_at,created_at,client_name,client_email')
+      .eq('mode', 'live')
+      .in('status', FINANCE_SHOP_SOLD);
+    if (error) {
+      // No shop_orders table yet (the shop migration not run) is "no sales",
+      // not an error worth a red line on the screen.
+      if (
+        /does not exist|schema cache|42P01|PGRST205/i.test(error.message + ' ' + (error.code || ''))
+      )
+        return { available: true, total: 0, items: [] };
+      return { available: false, reason: 'Shop orders could not be read: ' + error.message };
+    }
+    const items = (data || [])
+      .filter((o) => inRange(o.paid_at || o.created_at))
+      .map((o) => ({
+        date: o.paid_at || o.created_at,
+        name: o.client_name || '',
+        email: o.client_email || '',
+        description: 'Shop order',
+        amount: r2(Number(o.total) || 0),
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return { available: true, total: r2(items.reduce((s, i) => s + i.amount, 0)), items };
+  })();
+
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.status(200).json({ memberships, shop });
+}
+
+// Admin > Discount Codes: gift cards that were paid for and never issued.
+// Until 25-oct-2026 that was every gift card sold (api/_gift-cards.js says why),
+// and the webhook does not run again for a purchase Stripe was told succeeded.
+// The truth is in Stripe: every paid checkout session marked giftCard, compared
+// with the gift_cards rows that carry its session id.
+export async function handleAdminGiftCardsCheck(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  if (!process.env.STRIPE_SECRET_KEY)
+    return res.status(503).json({ error: 'Stripe is not configured' });
+  const paid = [];
+  try {
+    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+    const since = Math.floor(Date.now() / 1000) - 400 * 86400;
+    for await (const s of stripe.checkout.sessions.list({ created: { gte: since }, limit: 100 })) {
+      if (s.metadata?.giftCard === 'true' && s.payment_status === 'paid') paid.push(s);
+    }
+  } catch (e) {
+    console.error('[admin-gift-cards-check] Stripe read failed:', e.message);
+    return res.status(502).json({ error: 'Stripe could not be read: ' + e.message });
+  }
+  let issuedIds = new Set();
+  if (paid.length) {
+    const { data, error } = await auth.sb
+      .from('gift_cards')
+      .select('stripe_session_id')
+      .in(
+        'stripe_session_id',
+        paid.map((s) => s.id)
+      );
+    if (error)
+      return res.status(500).json({ error: 'gift_cards could not be read: ' + error.message });
+    issuedIds = new Set((data || []).map((r) => r.stripe_session_id));
+  }
+  const missing = paid
+    .filter((s) => !issuedIds.has(s.id))
+    .map((s) => ({
+      session_id: s.id,
+      created: new Date(s.created * 1000).toISOString(),
+      amount: Number(s.metadata?.amount) || (Number(s.amount_total) || 0) / 100,
+      recipient_email: s.metadata?.recipientEmail || '',
+      recipient_name: s.metadata?.recipientName || '',
+      purchaser_email: s.metadata?.purchaserEmail || s.customer_details?.email || '',
+    }))
+    .sort((a, b) => a.created.localeCompare(b.created));
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.status(200).json({ paid: paid.length, issued: paid.length - missing.length, missing });
+}
+
+// Issue one of them now: the same idempotent function the webhook runs, on the
+// session as Stripe has it - never on anything the browser sends but its id.
+export async function handleAdminGiftCardsIssue(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const sessionId = String(req.body?.session_id || '');
+  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId))
+    return res.status(400).json({ error: 'session_id required' });
+  if (!process.env.STRIPE_SECRET_KEY)
+    return res.status(503).json({ error: 'Stripe is not configured' });
+  let session;
+  try {
+    session = await new Stripe(process.env.STRIPE_SECRET_KEY).checkout.sessions.retrieve(sessionId);
+  } catch (e) {
+    return res.status(502).json({ error: 'Stripe could not be read: ' + e.message });
+  }
+  if (session.metadata?.giftCard !== 'true')
+    return res.status(400).json({ error: 'That payment is not a gift card' });
+  if (session.payment_status !== 'paid')
+    return res.status(409).json({ error: 'That gift card was never paid for' });
+  try {
+    const result = await issueGiftCard(auth.sb, session);
+    if (result.status === 'invalid')
+      return res.status(422).json({ error: 'The purchase has no amount or recipient email' });
+    return res.status(200).json(result);
+  } catch (e) {
+    console.error('[admin-gift-cards-issue] failed:', e.message);
+    return res.status(500).json({ error: e.message });
+  }
+}
+
+// A completed job's parts cost: booking_costs first (admin-only, since
+// 25-oct-2026), then the old bookings column for jobs finished before it. null
+// means "not recorded", never 0. PostgREST embeds a one-to-one as an object,
+// older versions as a one-element array - both read the same.
+export function jobPartsCost(b) {
+  const c = Array.isArray(b?.booking_costs) ? b.booking_costs[0] : b?.booking_costs;
+  if (c && c.parts_cost !== null && c.parts_cost !== undefined) return Number(c.parts_cost);
+  const old = b?.parts_cost_actual;
+  return old === null || old === undefined ? null : Number(old);
+}
+
+// This month's completed jobs with their cost. Asks for booking_costs first;
+// a 400 means that table is not there yet (migration not run) and the old
+// column alone is read, same as before.
+async function bookingsWithCost(since, hdr) {
+  const base = `${SUPABASE_URL}/rest/v1/bookings?status=eq.completed&completed_at=gte.${encodeURIComponent(since)}&select=parts_cost_actual`;
+  const r = await fetch(`${base},booking_costs(parts_cost)`, { headers: hdr });
+  if (r.ok || r.status !== 400) return r;
+  return fetch(base, { headers: hdr });
+}
+
+// What went into jobs this month (Sydney's month, not the server's UTC one):
+// units from the ledger (used minus returned), cost from each job's own snapshot
+// (jobPartsCost) - the same number Finance reads.
+export async function handleAdminInventorySummary(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const hdr = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+  const monthStart = `${sydneyToday().slice(0, 8)}01`;
+  const since = sydneyLocalToUtc(monthStart, '00:00').toISOString();
+  const [mv, bk] = await Promise.all([
+    fetch(
+      `${SUPABASE_URL}/rest/v1/stock_movements?select=delta&reason=in.(job_used,job_reverted)&created_at=gte.${encodeURIComponent(since)}`,
+      { headers: hdr }
+    ),
+    bookingsWithCost(since, hdr),
+  ]);
+  if (!mv.ok || !bk.ok) return res.status(500).json({ error: 'Failed to load this month' });
+  const units = -((await mv.json()) || []).reduce((s, r) => s + Number(r.delta || 0), 0);
+  const costs = ((await bk.json()) || []).map(jobPartsCost).filter((c) => c !== null);
+  const cost = costs.reduce((s, c) => s + c, 0);
+  return res.status(200).json({
+    month_start: monthStart,
+    units_used: Math.max(0, units),
+    cost_used: Math.round(cost * 100) / 100,
+    jobs_with_parts: costs.filter((c) => c > 0).length,
+  });
+}
+
+// The repurchase report (item 6, 26-oct-2026): what to buy, and when, from the
+// stock history Diego decided to keep forever (parts are deactivated, never
+// deleted, 23-oct). Usage is net of reverts - a cancelled job gives its parts
+// back - over the last 30 and 90 days.
+//   target    = min_stock + 30 days of use at the 90-day rate
+//   suggested = what brings the stock up to the target
+//   reorder   = at or below min_stock, or 14 days of stock or less
+//   soon      = 30 days or less
+// The thresholds are named, not buried: they are Diego's call to change.
+export const RESTOCK_COVER_DAYS = 30;
+export const RESTOCK_REORDER_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export function restockReport(parts, movements, now = Date.now()) {
+  const used = new Map();
+  for (const m of movements || []) {
+    const age = now - new Date(m.created_at).getTime();
+    if (!(age >= 0 && age <= 90 * DAY_MS)) continue;
+    const u = used.get(m.part_id) || { d30: 0, d90: 0 };
+    const units = -Number(m.delta || 0);
+    u.d90 += units;
+    if (age <= 30 * DAY_MS) u.d30 += units;
+    used.set(m.part_id, u);
+  }
+  const rank = { reorder: 0, soon: 1, ok: 2 };
+  const rows = (parts || [])
+    .filter((p) => p.active !== false)
+    .map((p) => {
+      const u = used.get(p.id) || { d30: 0, d90: 0 };
+      const used30 = Math.max(0, u.d30);
+      const used90 = Math.max(0, u.d90);
+      const stock = Math.max(0, Number(p.stock) || 0);
+      const min = Math.max(0, Number(p.min_stock) || 0);
+      const daily = used90 / 90;
+      const daysLeft = daily > 0 ? Math.floor(stock / daily) : null;
+      const target = min + Math.ceil(daily * RESTOCK_COVER_DAYS);
+      const suggested = Math.max(0, target - stock);
+      const status =
+        stock <= min || (daysLeft !== null && daysLeft <= RESTOCK_REORDER_DAYS)
+          ? 'reorder'
+          : daysLeft !== null && daysLeft <= RESTOCK_COVER_DAYS
+            ? 'soon'
+            : 'ok';
+      return {
+        id: p.id,
+        name: p.name,
+        category: p.category || 'General',
+        stock,
+        min_stock: min,
+        used_30: used30,
+        used_90: used90,
+        days_left: daysLeft,
+        suggested,
+        est_cost: Math.round(suggested * (Number(p.cost_price) || 0) * 100) / 100,
+        status,
+      };
+    })
+    .sort(
+      (a, b) =>
+        rank[a.status] - rank[b.status] ||
+        (a.days_left ?? Infinity) - (b.days_left ?? Infinity) ||
+        a.name.localeCompare(b.name)
+    );
+  const toBuy = rows.filter((r) => r.status !== 'ok' && r.suggested > 0);
+  return {
+    rows,
+    reorder: rows.filter((r) => r.status === 'reorder').length,
+    soon: rows.filter((r) => r.status === 'soon').length,
+    units_used_90: rows.reduce((s, r) => s + r.used_90, 0),
+    est_cost: Math.round(toBuy.reduce((s, r) => s + r.est_cost, 0) * 100) / 100,
+    cover_days: RESTOCK_COVER_DAYS,
+    reorder_days: RESTOCK_REORDER_DAYS,
+  };
+}
+
+export async function handleAdminInventoryReorder(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const hdr = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+  const since = new Date(Date.now() - 90 * DAY_MS).toISOString();
+  const [p, mv] = await Promise.all([
+    fetch(`${SUPABASE_URL}/rest/v1/parts_inventory?select=*&order=name.asc`, { headers: hdr }),
+    fetch(
+      `${SUPABASE_URL}/rest/v1/stock_movements?select=part_id,delta,created_at&reason=in.(job_used,job_reverted)&created_at=gte.${encodeURIComponent(since)}`,
+      { headers: hdr }
+    ),
+  ]);
+  if (!p.ok || !mv.ok) return res.status(500).json({ error: 'Failed to load the stock history' });
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.status(200).json(restockReport(await p.json(), await mv.json()));
+}
+
+// Deactivate / reactivate a part. Parts are never deleted - Diego, 23-oct-2026:
+// the usage history is what a repurchase study is built on. A deactivated part
+// leaves every mechanic list and keeps its stock and all its movements. The
+// database refuses to delete a part with history anyway
+// (scripts/add-parts-active-keep-history.sql, FK on delete restrict).
+export async function handleAdminInventoryActive(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const id = req.body?.id;
+  const active = req.body?.active;
+  if (!id || typeof active !== 'boolean')
+    return res.status(400).json({ error: 'id and active (true or false) required' });
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/parts_inventory?id=eq.${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+    },
+    body: JSON.stringify({ active }),
+  });
+  if (!r.ok) {
+    const detail = await r.text().catch(() => '');
+    // Merged before the SQL was run: say so instead of a bare 500.
+    if (/active/i.test(detail) && /column|exist|schema/i.test(detail))
+      return res.status(503).json({
+        error: 'Run scripts/add-parts-active-keep-history.sql in Supabase first',
+      });
+    return res.status(500).json({ error: 'Failed to update the part' });
+  }
+  const rows = await r.json().catch(() => []);
+  if (!Array.isArray(rows) || !rows.length)
+    return res.status(404).json({ error: 'Part not found' });
+  return res.status(200).json({ ok: true, active: rows[0].active });
+}
+
+export async function handleMechanicParts(req, res) {
   const auth = await authMechanic(req);
   if (auth.error) return res.status(auth.status).json({ error: auth.error });
-  const { id, stock } = req.body;
-  if (!id) return res.status(400).json({ error: 'id required' });
-  const qty = parseInt(stock, 10);
-  if (!Number.isFinite(qty) || qty < 0) return res.status(400).json({ error: 'Invalid stock' });
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
-  const resp = await fetch(
-    `${SUPABASE_URL}/rest/v1/parts_inventory?id=eq.${encodeURIComponent(id)}`,
-    {
-      method: 'PATCH',
-      headers: {
-        apikey: SERVICE_KEY,
-        Authorization: `Bearer ${SERVICE_KEY}`,
-        'Content-Type': 'application/json',
-        Prefer: 'return=minimal',
-      },
-      body: JSON.stringify({ stock: qty }),
-    }
-  );
-  if (!resp.ok) return res.status(500).json({ error: 'Failed to update stock' });
-  return res.status(200).json({ ok: true });
+  const hdr = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+  const base = `${SUPABASE_URL}/rest/v1/parts_inventory?select=*&order=category.asc,name.asc`;
+  // Deactivated parts stay out of every mechanic list (the job's parts picker,
+  // the stock screen, the price catalog). Until the `active` column exists the
+  // filter is a 400 - and then nothing can be inactive, so the full list is
+  // the right answer.
+  let resp = await fetch(`${base}&active=is.true`, { headers: hdr });
+  if (resp.status === 400) resp = await fetch(base, { headers: hdr });
+  if (!resp.ok) return res.status(500).json({ error: 'Failed to load inventory' });
+  return res.status(200).json(await resp.json());
+}
+
+// The mechanic's stock screen (+ / -). It used to PATCH stock to whatever
+// number the phone was showing: no trace in the history, and a stale screen
+// (another mechanic used one meanwhile) overwrote the real count. Now the phone
+// sends the change it made; older cached copies of the app still send the
+// absolute number, which becomes a change against what the database holds now.
+// Either way it goes through adjust_part_stock, so it lands in the history.
+export async function handleMechanicPartsUpdate(req, res) {
+  const auth = await authMechanic(req);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const { id } = req.body;
+  if (!id) return res.status(400).json({ error: 'id required' });
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const hdr = {
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${SERVICE_KEY}`,
+    'Content-Type': 'application/json',
+  };
+  let delta;
+  if (req.body.delta !== undefined) {
+    delta = parseInt(req.body.delta, 10);
+    if (!Number.isFinite(delta) || Math.abs(delta) > 1000)
+      return res.status(400).json({ error: 'Invalid change' });
+  } else {
+    const qty = parseInt(req.body.stock, 10);
+    if (!Number.isFinite(qty) || qty < 0) return res.status(400).json({ error: 'Invalid stock' });
+    const cur = await fetch(
+      `${SUPABASE_URL}/rest/v1/parts_inventory?select=stock&id=eq.${encodeURIComponent(id)}&limit=1`,
+      { headers: hdr }
+    );
+    const row = cur.ok ? (await cur.json())?.[0] : null;
+    if (!row) return res.status(404).json({ error: 'Part not found' });
+    delta = qty - Number(row.stock);
+  }
+  // A zero change writes nothing and still answers with the current count.
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/adjust_part_stock`, {
+    method: 'POST',
+    headers: hdr,
+    body: JSON.stringify({
+      p_part_id: id,
+      p_delta: delta,
+      p_reason: 'adjustment',
+      p_created_by: String(auth.mechanic?.name || auth.mechanic?.id || 'mechanic'),
+    }),
+  });
+  if (!r.ok) return res.status(500).json({ error: 'Failed to update stock' });
+  const out = (await r.json())?.[0];
+  if (!out) return res.status(404).json({ error: 'Part not found' });
+  return res.status(200).json({ ok: true, stock: out.new_stock });
 }
 
 async function handleMechanicMessages(req, res) {
@@ -3840,7 +5275,7 @@ async function handleTrackRoute(req, res) {
   return res.status(200).json({ route: route || null, reason: route ? null : 'routing-failed' });
 }
 
-async function handlePublicTrack(req, res) {
+export async function handlePublicTrack(req, res) {
   // tracking_token ONLY - it's the one credential this endpoint is meant to
   // accept (a long random UUID, unguessable). Raw booking_id used to work
   // here too, which defeated the entire point of having a separate secret
@@ -3894,7 +5329,7 @@ async function handlePublicTrack(req, res) {
 
   // Fetch mechanic location server-side (bypasses RLS on mechanic_locations)
   let mechanic_location = null;
-  const isActive = ['confirmed', 'enroute', 'en_route', 'in_progress', 'arrived'].includes(
+  const isActive = ['confirmed', 'enroute', 'en_route', ...IN_PROGRESS_STATUSES].includes(
     booking.status
   );
 
@@ -3947,9 +5382,10 @@ async function handlePublicTrack(req, res) {
   // a solo operator's escalation_contacts row may be labelled role='manager' rather than 'mechanic'.
   let mechanic_profile = null;
   if (booking.mechanic_id) {
-    const profResp = await fetch(
-      `${SUPABASE_URL}/rest/v1/escalation_contacts?select=first_name,last_name,photo_url,bio&id=eq.${encodeURIComponent(booking.mechanic_id)}&limit=1`,
-      { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } }
+    const profResp = await fetchContactsWithBio(
+      'first_name,last_name,photo_url,bio',
+      `id=eq.${encodeURIComponent(booking.mechanic_id)}&limit=1`,
+      { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` }
     );
     if (profResp.ok) {
       const profData = await profResp.json();
@@ -3970,6 +5406,8 @@ async function handlePublicTrack(req, res) {
           name: [p.first_name, p.last_name].filter(Boolean).join(' ') || null,
           photo_url: p.photo_url || null,
           bio: p.bio || null,
+          bio_es: p.bio_es || null,
+          bio_zh: p.bio_zh || null,
           jobs_completed,
           rating,
           reviews,
@@ -3992,9 +5430,56 @@ async function handlePublicTrack(req, res) {
   // link - pero deja de entregar direccion, PIN y posicion. Ninguno de los tres
   // significa nada para un trabajo terminado hace semanas, y son exactamente
   // los que dolerian si el link se filtra.
+  // When the job should be done, once the mechanic is there (Diego,
+  // 26-oct-2026: the client sees it on the "your mechanic has arrived" screen).
+  // Asked for separately and allowed to fail: started_at comes from a
+  // hand-run migration, and PostgREST rejects the whole query on an unknown
+  // column - a missing one costs the finish time, never the tracking page.
+  let estimated_finish_at = null;
+  if (IN_PROGRESS_STATUSES.includes(booking.status)) {
+    const timingCols = (cols) =>
+      fetch(`${SUPABASE_URL}/rest/v1/bookings?select=${cols}&${filter}&limit=1`, { headers });
+    const [tResp, sResp] = await Promise.all([
+      timingCols('arrived_at,started_at').then((r) => (r.ok ? r : timingCols('arrived_at'))),
+      fetch(
+        `${SUPABASE_URL}/rest/v1/services?select=duration_max&name=eq.${encodeURIComponent(booking.service_name || '')}&limit=1`,
+        { headers }
+      ),
+    ]);
+    const timing = tResp.ok ? (await tResp.json())?.[0] || {} : {};
+    const durationMax = sResp.ok ? (await sResp.json())?.[0]?.duration_max : null;
+    estimated_finish_at = estimatedFinishAt({ ...booking, ...timing }, durationMax);
+  }
+
   return res
     .status(200)
-    .json(applyTrackingScope({ ...booking, mechanic_location, mechanic_profile }, scope));
+    .json(
+      applyTrackingScope(
+        { ...booking, mechanic_location, mechanic_profile, estimated_finish_at },
+        scope
+      )
+    );
+}
+
+// The arrival endpoint writes 'inprogress', the admin's status list says
+// 'in_progress', and some older rows say 'arrived'. All three mean the
+// mechanic is at the door working, and every reader has to say so - the
+// tracking page and the availability each knew only some of them.
+export const IN_PROGRESS_STATUSES = ['arrived', 'inprogress', 'in_progress'];
+
+// Start (when the mechanic pressed Start, else when he arrived, else the booked
+// time) plus the service's longest duration. Null before he is there, or when
+// the duration is unknown.
+export function estimatedFinishAt(b, durationMax) {
+  if (!IN_PROGRESS_STATUSES.includes(b.status) || !(Number(durationMax) > 0)) return null;
+  let start = Date.parse(b.started_at || b.arrived_at || '');
+  if (!Number.isFinite(start))
+    start = sydneyLocalToUtc(
+      b.scheduled_date,
+      String(b.scheduled_time || '').slice(0, 5)
+    )?.getTime();
+  if (!Number.isFinite(start)) return null;
+  return new Date(start + Number(durationMax) * 60000).toISOString();
 }
 
 // Increment uses_count on a discount/gift code after it is actually used in a booking.
@@ -4067,12 +5552,46 @@ async function handlePublicBookingList(req, res) {
     const bookings = await resp.json();
     if (!Array.isArray(bookings) || !bookings.length) return genericOk();
 
+    // The language of the page the links were asked from (track.html).
+    const lang = req.body?.lang;
+    const locale = emailLocale(lang);
+    const esc = (s) =>
+      String(s || '').replace(
+        /[<>&"']/g,
+        (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]
+      );
+    // The status as a word the dictionary knows, not the raw column value.
+    const STATUS = {
+      pending: 'Pending',
+      quote_requested: 'Quote requested',
+      confirmed: 'Confirmed',
+      enroute: 'On the way',
+      inprogress: 'In progress',
+      in_progress: 'In progress',
+      arrived: 'In progress',
+      completed: 'Completed',
+    };
+    const when = (d, t) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))) return esc(d);
+      const hm = /^(\d{2}):(\d{2})/.exec(String(t || ''));
+      const at = new Date(`${d}T${hm ? `${hm[1]}:${hm[2]}` : '00:00'}:00Z`);
+      const day = at.toLocaleDateString(locale, {
+        timeZone: 'UTC',
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      });
+      return hm
+        ? `${day} · ${at.toLocaleTimeString(locale, { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' })}`
+        : day;
+    };
+
     const rows = bookings
       .map(
         (b) => `
         <div style="padding:14px 0;border-top:1px solid #E2E8F0">
-          <div style="font-weight:700;color:#0D1F3C;font-size:14px">${b.service_name || 'Service'}</div>
-          <div style="color:#475569;font-size:13px;margin:2px 0 8px">${b.scheduled_date || ''}${b.scheduled_time ? ' · ' + b.scheduled_time : ''} · ${b.status}</div>
+          <div style="font-weight:700;color:#0D1F3C;font-size:14px">${esc(b.service_name) || 'Service'}</div>
+          <div style="color:#475569;font-size:13px;margin:2px 0 8px">${when(b.scheduled_date, b.scheduled_time)} · <span>${Object.hasOwn(STATUS, b.status) ? STATUS[b.status] : esc(b.status)}</span></div>
           <a href="https://drbikesydney.com.au/track.html?token=${b.tracking_token}" style="color:#2563EB;font-size:13px;font-weight:600">Track this booking →</a>
         </div>`
       )
@@ -4087,8 +5606,9 @@ async function handlePublicBookingList(req, res) {
       body: JSON.stringify({
         from: 'Dr. Bike Sydney <noreply@drbikesydney.com.au>',
         to: [cleanEmail],
-        subject: 'Your Dr. Bike Sydney booking tracking links',
-        html: `<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08)">
+        subject: translateEmailSubject('Your Dr. Bike Sydney booking tracking links', lang),
+        html: translateEmailHtml(
+          `<div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08)">
           <div style="background:#2563EB;padding:32px 28px;text-align:center">
             <div style="display:inline-block;background:#fff;border-radius:14px;padding:10px 18px;margin-bottom:14px">
               <img src="https://drbikesydney.com.au/images/logo-db.png" alt="Dr. Bike Sydney" height="26" style="display:block;width:auto">
@@ -4106,6 +5626,8 @@ async function handlePublicBookingList(req, res) {
             <p style="font-size:11px;color:#D1D5DB;margin:0">ABN: 87 654 025 287 · contact@drbikesydney.com.au</p>
           </div>
         </div>`,
+          lang
+        ),
       }),
     });
     if (!emailResp.ok)
@@ -4118,6 +5640,46 @@ async function handlePublicBookingList(req, res) {
 
 // Public, aggregated roster for the landing page: every mechanic who has
 // completed at least one job, with their average rating and client reviews.
+// The parts price list anyone can see - the landing, the app, the booking
+// summary and the terms all open it. Name, category and the client price, and
+// nothing else: what Diego paid for a part never leaves the database ("el
+// cliente nunca debe saber cuanto me costo", 25-oct-2026). parts_inventory
+// itself stays closed to the anon key; only this select reaches it.
+export async function handlePartsPrices(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const hdr = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+  const base = `${SUPABASE_URL}/rest/v1/parts_inventory?select=name,category,sell_price&sell_price=gt.0&order=category.asc,name.asc`;
+  // Same fallback as the mechanic's list: until the `active` column exists the
+  // filter is a 400, and then nothing can be inactive.
+  let resp = await fetch(`${base}&active=is.true`, { headers: hdr });
+  if (resp.status === 400) resp = await fetch(base, { headers: hdr });
+  if (!resp.ok) return res.status(502).json({ error: 'The parts price list is unavailable' });
+  const rows = await resp.json().catch(() => []);
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.status(200).json(
+    (Array.isArray(rows) ? rows : [])
+      .filter((r) => r?.name && Number(r.sell_price) > 0)
+      .map((r) => ({
+        name: String(r.name),
+        category: String(r.category || 'General'),
+        price: Number(r.sell_price),
+      }))
+  );
+}
+
+// The bio in Spanish and Chinese (bio_es / bio_zh) arrives with
+// scripts/add-mechanic-bio-translations.sql, which Diego runs by hand. Until he
+// does, naming those columns makes PostgREST answer 400 to the WHOLE read, and
+// the team section and the mechanic card on the tracking page would go empty.
+// So ask with them, and on a 400 ask again without: the page then shows the
+// English bio, as it did before.
+export async function fetchContactsWithBio(cols, filter, headers) {
+  const url = (select) => `${SUPABASE_URL}/rest/v1/escalation_contacts?select=${select}&${filter}`;
+  const resp = await fetch(url(`${cols},bio_es,bio_zh`), { headers });
+  if (resp.status !== 400) return resp;
+  return fetch(url(cols), { headers });
+}
+
 async function handlePublicMechanics(req, res) {
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
   const hdrs = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
@@ -4127,16 +5689,17 @@ async function handlePublicMechanics(req, res) {
   // meant the team section was empty until the first job was finished. On a
   // brand-new business that is every visitor, forever, right up to the moment
   // the page stops needing to convince anybody.
-  const contactsResp = await fetch(
-    `${SUPABASE_URL}/rest/v1/escalation_contacts?select=id,first_name,last_name,photo_url,bio&active=eq.true`,
-    { headers: hdrs }
+  const contactsResp = await fetchContactsWithBio(
+    'id,first_name,last_name,photo_url,bio',
+    'active=eq.true',
+    hdrs
   );
   if (!contactsResp.ok) return res.status(500).json({ error: 'Database error' });
   const contacts = await contactsResp.json();
   if (!contacts.length) return res.status(200).json([]);
 
   // Then whatever record they have, which may be none. A mechanic with no
-  // completed jobs yet is still a real, background-checked person to introduce.
+  // completed jobs yet is still a real person to introduce.
   const bookingsResp = await fetch(
     `${SUPABASE_URL}/rest/v1/bookings?select=mechanic_id,client_rating,client_review,client_name&status=eq.completed&mechanic_id=not.is.null`,
     { headers: hdrs }
@@ -4153,6 +5716,8 @@ async function handlePublicMechanics(req, res) {
         name: [c.first_name, c.last_name].filter(Boolean).join(' ').trim(),
         photo_url: c.photo_url || null,
         bio: c.bio || null,
+        bio_es: c.bio_es || null,
+        bio_zh: c.bio_zh || null,
         jobs_completed,
         rating,
         reviews,
@@ -4283,6 +5848,7 @@ export async function handleClientReview(req, res) {
     comment,
     photo_base64,
     photo_web_ok,
+    photo_thumb_base64,
   } = req.body;
 
   const cred = reviewCredential(req.body);
@@ -4346,8 +5912,8 @@ export async function handleClientReview(req, res) {
       const buffer = Buffer.from(base64Data, 'base64');
       const ts = Date.now();
       const storagePath = `reviews/${targetId}/client_${ts}${photo_web_ok === true ? '_web' : ''}.jpg`;
-      const put = (bucket) =>
-        fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${storagePath}`, {
+      const put = (bucket, path = storagePath, body = buffer) =>
+        fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${path}`, {
           method: 'POST',
           headers: {
             apikey: SERVICE_KEY,
@@ -4355,11 +5921,25 @@ export async function handleClientReview(req, res) {
             'Content-Type': 'image/jpeg',
             'x-upsert': 'true',
           },
-          body: buffer,
+          body,
         });
       const privateResp = await put(JOB_PHOTO_BUCKET);
       if (privateResp.ok) {
         client_photo_url = `${JOB_PHOTO_BUCKET}/${storagePath}`;
+        // The 400px copy the review screen sends along, for the Admin > Photos
+        // tile (api/_job-photos.js thumbPathOf). Best effort: without it the
+        // tile loads the full photo. Capped so it cannot be the real photo
+        // smuggled in twice.
+        if (photo_thumb_base64) {
+          const thumb = Buffer.from(
+            String(photo_thumb_base64).replace(/^data:image\/\w+;base64,/, ''),
+            'base64'
+          );
+          if (thumb.length > 0 && thumb.length <= 200_000) {
+            const t = await put(JOB_PHOTO_BUCKET, thumbPathOf(storagePath), thumb);
+            if (!t.ok) console.warn('[client-review] thumbnail upload failed:', t.status);
+          }
+        }
       } else {
         const storageResp = await put('job-photos');
         if (storageResp.ok) {
@@ -4405,7 +5985,6 @@ const ALL_SLOTS = [
   '2:00 PM',
   '3:00 PM',
   '4:00 PM',
-  '5:00 PM',
 ];
 
 // Minutes since midnight, or -1 for anything this cannot read.
@@ -4449,6 +6028,17 @@ export function slotToMinutes(slot) {
   return -1;
 }
 
+// A service hidden in Admin (`active` false, Diego 25-oct-2026) cannot be newly
+// booked, priced or enquired about. The wizard stops listing it; this is the
+// same rule for a page that was already open when it was hidden. Bookings made
+// before stay as they are: reschedule, reassign and the calendar look the
+// service up by name and still find it. NULL is visible - the column predates
+// the switch.
+export const SERVICE_HIDDEN_MESSAGE = 'This service is no longer offered. Please pick another one.';
+export function isServiceHidden(svc) {
+  return svc?.active === false;
+}
+
 // A van is occupied for longer than the slot it was booked in - long services can
 // run for hours. Every booking blocks its van for (service duration + this buffer),
 // so the next job always has a realistic gap instead of stacking back-to-back.
@@ -4457,6 +6047,35 @@ export const SLOT_BUFFER_MIN = 30;
 // deleted service, or a legacy row) - a full hour-slot is the safest assumption
 // given ALL_SLOTS itself is on 1-hour granularity.
 export const DEFAULT_SERVICE_DURATION_MIN = 60;
+
+// Every job finishes by closing time (Diego, 26-oct-2026). The first version of
+// this rule (25-oct) let anything over an hour start up to 3pm, which put a
+// 4-hour Ultimate Overhaul booked at 3pm finishing at 7pm. Now a service can
+// start only if its LONGEST duration ends by 5pm: the Ultimate Overhaul's last
+// start is 1pm, a 2-hour Standard+ 3pm, a Tune-Up 4pm - the same hours as
+// before for every service except the Ultimate. The hour is not hidden: it is
+// shown as unavailable with the reason, so the client is told why when they tap
+// it. Enforced again in handleCreateBooking and on a client's reschedule; the
+// admin is not bound by it. No buffer here: the buffer is travel to the next
+// job, and nobody travels after the last one.
+export const CLOSING_MIN = 17 * 60;
+export function serviceMinutes(durationMax) {
+  return Number(durationMax) > 0 ? Number(durationMax) : DEFAULT_SERVICE_DURATION_MIN;
+}
+export function isLongServiceTooLate(durationMax, time) {
+  return slotToMinutes(time) + serviceMinutes(durationMax) > CLOSING_MIN;
+}
+// The last slot this service still fits in - "1:00 PM" for the Ultimate.
+export function lastStartSlot(durationMax) {
+  const fits = ALL_SLOTS.filter((s) => !isLongServiceTooLate(durationMax, s));
+  return fits.length ? fits[fits.length - 1] : null;
+}
+export function longServiceMessage(durationMax) {
+  const last = lastStartSlot(durationMax);
+  return last
+    ? `The latest start for this service is ${last}, due to the complexity of the job.`
+    : 'This service does not fit in one working day. Please call us to book it.';
+}
 
 // Turns each existing booking into a per-van busy window in minutes-since-midnight,
 // using that booking's own service duration (looked up by name) + the buffer.
@@ -4536,10 +6155,20 @@ export function computeAvailableSlots({
   blockIntervals,
   isToday,
   nowMin,
+  // The requested service's duration_max. Undefined when the slots are not
+  // for one service, and then nothing is cut for finishing late.
+  serviceDuration,
 }) {
   const blocks = blockIntervals || [];
   return allSlots.map((time) => {
     const slotMin = slotToMinutes(time);
+    if (serviceDuration !== undefined && isLongServiceTooLate(serviceDuration, time))
+      return {
+        time,
+        available: false,
+        reason: 'long-service',
+        until: lastStartSlot(serviceDuration),
+      };
     const slotEnd = slotMin + neededMin;
     const clashes = (intervals, van) =>
       intervals.some((iv) => iv.van === van && slotMin < iv.end && iv.start < slotEnd);
@@ -4551,7 +6180,7 @@ export function computeAvailableSlots({
   });
 }
 
-async function handleGetAvailability(req, res) {
+export async function handleGetAvailability(req, res) {
   // Read-only query, no body - the client (js/supabase.js getAvailableSlots)
   // has always sent a plain GET with ?date= in the query string. guard()
   // defaults to requiring POST when no method is given, which made every
@@ -4561,6 +6190,9 @@ async function handleGetAvailability(req, res) {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date))
     return res.status(400).json({ error: 'date required (YYYY-MM-DD)' });
   const serviceId = req.query?.serviceId || null;
+  // A client's reschedule only has the booking, and bookings store the service
+  // NAME - without it this endpoint cannot know the job is long.
+  const serviceName = req.query?.serviceName || null;
 
   const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -4577,7 +6209,9 @@ async function handleGetAvailability(req, res) {
           'id,scheduled_time,van_number,service_name,status,created_at,stripe_payment_intent_id'
         )
         .eq('scheduled_date', date)
-        .in('status', ['pending', 'confirmed', 'enroute', 'in_progress', 'arrived']),
+        // 'inprogress' too: that is what the arrival writes, so a job being
+        // worked on did not hold its van and the rest of its window was offered.
+        .in('status', ['pending', 'confirmed', 'enroute', ...IN_PROGRESS_STATUSES]),
       // van_number too: a block is per van (0 = all of them), and reading only
       // the slot made one van's day off close the day for both.
       sb.from('availability').select('time_slot, available, van_number').eq('date', date),
@@ -4591,7 +6225,9 @@ async function handleGetAvailability(req, res) {
   for (const s of services || []) {
     if (s.name) durationByService[s.name] = s.duration_max || DEFAULT_SERVICE_DURATION_MIN;
   }
-  const requestedService = (services || []).find((s) => String(s.id) === String(serviceId));
+  const requestedService =
+    (services || []).find((s) => String(s.id) === String(serviceId)) ||
+    (serviceName ? (services || []).find((s) => s.name === serviceName) : undefined);
   const neededMin =
     (requestedService?.duration_max || DEFAULT_SERVICE_DURATION_MIN) + SLOT_BUFFER_MIN;
 
@@ -4621,18 +6257,124 @@ async function handleGetAvailability(req, res) {
     blockIntervals,
     isToday,
     nowMin,
+    serviceDuration: requestedService ? requestedService.duration_max : undefined,
   });
 
   // Inside the closed window nothing is on offer, whatever the calendar and
   // the bookings say. Belt and braces with the gate in handleCreateBooking:
   // this one keeps the hours off the screen, that one refuses the booking.
   const shutUntil = await closedUntil(SUPABASE_KEY);
-  if (shutUntil && date < shutUntil) {
+  if ((shutUntil && date < shutUntil) || isClosedDay(date)) {
     for (const s of slots) s.available = false;
   }
 
   res.setHeader('Cache-Control', 'no-store, no-cache');
   return res.status(200).json(slots);
+}
+
+// ── Next available slot ──────────────────────────────────────────────────────
+// The "Next available: tomorrow at 9:00 am" line under the hero's Book button
+// on both home pages (conversion study, phase 3: "show availability"). It
+// walks the days with the same pieces handleGetAvailability uses, in the same
+// order, so the line can never offer a time the booking calendar would grey
+// out. No service is chosen yet, so it is the default job length - a long
+// service may start later, which the calendar then shows.
+export const NEXT_AVAILABLE_DAYS = 14;
+
+export function firstOpenSlot({
+  dates,
+  bookings,
+  overrides,
+  vans,
+  durationByService,
+  todayStr,
+  nowMin,
+  shutUntil,
+  nowMs,
+}) {
+  const neededMin = DEFAULT_SERVICE_DURATION_MIN + SLOT_BUFFER_MIN;
+  for (const date of dates) {
+    if (shutUntil && date < shutUntil) continue;
+    if (isClosedDay(date)) continue;
+    const live = occupiedBookings(
+      (bookings || []).filter((b) => b.scheduled_date === date),
+      nowMs
+    );
+    const slots = computeAvailableSlots({
+      allSlots: ALL_SLOTS,
+      vans,
+      busyIntervals: buildBusyIntervals(live, durationByService),
+      neededMin,
+      blockIntervals: buildBlockIntervals(
+        (overrides || []).filter((o) => o.date === date),
+        vans
+      ),
+      isToday: date === todayStr,
+      nowMin,
+    });
+    const open = slots.find((s) => s.available);
+    if (open) return { date, time: open.time };
+  }
+  return { date: null, time: null };
+}
+
+export async function handleNextAvailable(req, res) {
+  if (await guard(req, res, { method: 'GET', rateMax: 60, rateWindow: 60000 })) return;
+  const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+  const todayStr = sydneyToday();
+  const dates = [];
+  for (let i = 0; i < NEXT_AVAILABLE_DAYS; i++) {
+    const d = new Date(`${todayStr}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + i);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  const [b, o, vz, sv] = await Promise.all([
+    sb
+      .from('bookings')
+      .select(
+        'id,scheduled_date,scheduled_time,van_number,service_name,status,created_at,stripe_payment_intent_id'
+      )
+      .gte('scheduled_date', dates[0])
+      .lte('scheduled_date', dates.at(-1))
+      .in('status', ['pending', 'confirmed', 'enroute', ...IN_PROGRESS_STATUSES]),
+    sb
+      .from('availability')
+      .select('date, time_slot, available, van_number')
+      .gte('date', dates[0])
+      .lte('date', dates.at(-1)),
+    sb.from('van_zones').select('van_number').neq('van_number', 0),
+    sb.from('services').select('id,name,duration_max'),
+  ]);
+  // handleGetAvailability reads a failed query as an empty day. Here that
+  // would advertise a time somebody already has, so any error hides the line.
+  if (b.error || o.error) {
+    console.error('[next-available] query failed:', (b.error || o.error).message);
+    return res.status(200).json({ date: null, time: null });
+  }
+  const vans = [...new Set((vz.data || []).map((r) => r.van_number))];
+  if (!vans.length) vans.push(1);
+  const durationByService = {};
+  for (const s of sv.data || []) {
+    if (s.name) durationByService[s.name] = s.duration_max || DEFAULT_SERVICE_DURATION_MIN;
+  }
+  const nowSydney = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+
+  const next = firstOpenSlot({
+    dates,
+    bookings: b.data,
+    overrides: o.data,
+    vans,
+    durationByService,
+    todayStr,
+    nowMin: nowSydney.getHours() * 60 + nowSydney.getMinutes() + 120,
+    shutUntil: await closedUntil(SUPABASE_KEY),
+  });
+  // Two minutes at the edge: one function call per two minutes however many
+  // people open the page, and a slot taken meanwhile is still refused by the
+  // calendar and by handleCreateBooking.
+  res.setHeader('Cache-Control', 's-maxage=120, stale-while-revalidate=60');
+  return res.status(200).json(next);
 }
 
 // ── Google Calendar OAuth (see api/_google-calendar.js) ─────────────────────────
@@ -4703,7 +6445,11 @@ async function handleGoogleCalendarConnect(req, res) {
     response_type: 'code',
     access_type: 'offline',
     prompt: 'consent', // forces a refresh_token even if this account connected before
-    scope: 'https://www.googleapis.com/auth/calendar',
+    // webmasters.readonly feeds the Google Search card on Admin > Analytics
+    // (api/_search-console.js). It is read-only, but it covers every Search
+    // Console property this Google account can see, not just this site.
+    scope: 'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/webmasters.readonly',
+    include_granted_scopes: 'true',
     state: req.query.ticket,
   });
   res.writeHead(302, { Location: `https://accounts.google.com/o/oauth2/v2/auth?${params}` });
@@ -4964,6 +6710,61 @@ export async function handleAdminSetMechanicPin(req, res) {
   return res.status(200).json({ ok: true, pin: finalPin, sessions_revoked: revoked });
 }
 
+// The mechanic's bio in Spanish and Chinese. Admin > Mechanic Profiles calls
+// this right after saving the English bio; the translations land in
+// bio_es / bio_zh and the landing, the app and the tracking page show the one
+// for the visitor's language (English while they are empty).
+//
+// It translates what is IN THE DATABASE, not text sent by the browser, so what
+// gets stored is always the translation of the bio that is actually saved. And
+// it writes only while that bio is still the same: if Diego saved again while
+// this one was translating, the older translation does not overwrite the
+// newer save's (which cleared both columns and will translate on its own).
+export async function handleAdminTranslateBio(req, res, deps = {}) {
+  const { access_token, contact_id } = req.body || {};
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  if (!contact_id) return res.status(400).json({ error: 'contact_id required' });
+
+  // select('*') so a database without the migration answers with a row that
+  // lacks the columns, instead of a 400 that says nothing useful.
+  const { data: c, error: readErr } = await auth.sb
+    .from('escalation_contacts')
+    .select('*')
+    .eq('id', contact_id)
+    .maybeSingle();
+  if (readErr) return res.status(500).json({ error: readErr.message });
+  if (!c) return res.status(404).json({ error: 'Mechanic not found' });
+  if (!('bio_es' in c) || !('bio_zh' in c)) {
+    return res.status(409).json({
+      error: 'needs_migration',
+      message: 'Run scripts/add-mechanic-bio-translations.sql in Supabase to translate the bio.',
+    });
+  }
+
+  const bio = String(c.bio || '').trim();
+  let es = null;
+  let zh = null;
+  if (bio) {
+    try {
+      ({ es, zh } = await (deps.translate || translateBio)(bio));
+    } catch (e) {
+      console.error('[admin-translate-bio]', e.message);
+      return res.status(502).json({ error: `Translation failed: ${e.message}` });
+    }
+  }
+
+  let q = auth.sb.from('escalation_contacts').update({ bio_es: es, bio_zh: zh }).eq('id', contact_id);
+  q = c.bio === null || c.bio === undefined ? q.is('bio', null) : q.eq('bio', c.bio);
+  const { data: written, error } = await q.select('id');
+  if (error) return res.status(500).json({ error: error.message });
+  if (!written || !written.length) {
+    return res.status(409).json({ error: 'bio_changed', message: 'The bio changed while it was being translated.' });
+  }
+  return res.status(200).json({ ok: true, bio_es: es, bio_zh: zh });
+}
+
 // Payments Stripe took that no booking ever claimed, over a date range Diego
 // picks. Read-only: it never refunds and never writes to Stripe. Giving money
 // back stays a decision made by hand, in Stripe's own dashboard, one payment at
@@ -5102,12 +6903,22 @@ export async function handleMechanicPhotoUploadUrl(req, res) {
     );
     return res.status(503).json({ error: 'Private photo storage unavailable', fallback: true });
   }
+  // A second one-time URL for the small copy, when the app has one to send.
+  // Optional both ways: no thumbnail only means the gallery tile loads the
+  // full photo, as every photo taken before 03-oct-2026 does.
+  let thumb = {};
+  if (req.body?.thumb === true) {
+    const thumbPath = thumbPathOf(path);
+    const t = await createJobPhotoUpload(thumbPath, jobPhotoOpts());
+    if (t.token) thumb = { thumb_path: thumbPath, thumb_token: t.token };
+  }
   return res.status(200).json({
     bucket: JOB_PHOTO_BUCKET,
     path,
     token: up.token,
     ref: `${JOB_PHOTO_BUCKET}/${path}`,
     contentType: JOB_PHOTO_TYPES[String(ext).toLowerCase()],
+    ...thumb,
   });
 }
 
@@ -5191,16 +7002,26 @@ export async function handleAdminPhotosList(req, res) {
 
   const opts = jobPhotoOpts();
   const photos = collectPhotos({ bookings, messages, supabaseUrl: SUPABASE_URL });
-  const signed = await signMany(
-    photos.filter((p) => p.bucket === JOB_PHOTO_BUCKET).map((p) => p.path),
-    opts
-  );
+  // The full photos and their small copies in one batch. A photo with no small
+  // copy (everything before 03-oct-2026, a phone that could not make one) just
+  // has no thumb_url, and the tile falls back to the full photo.
+  const privatePaths = photos.filter((p) => p.bucket === JOB_PHOTO_BUCKET).map((p) => p.path);
+  const signed = await signMany([...privatePaths, ...privatePaths.map(thumbPathOf)], opts);
   let onSite = null;
   let order = [];
   try {
     const listed = await listShowcase(opts);
     onSite = new Set(listed);
-    order = settleOrder(await readOrder(opts), listed);
+    const saved = await readOrderFile(opts);
+    order = settleOrder(saved.order, listed);
+    // The landing and the phone home ask for this file on every visit that
+    // reaches the reviews. Until it exists Storage answers 400, which every
+    // visitor's console shows as a red error. Opening Photos once creates it
+    // - empty while nothing is published.
+    if (saved.missing)
+      await writeOrder(order, opts).catch((e) =>
+        console.warn('[admin-photos] could not create the website order:', e.message)
+      );
   } catch (e) {
     console.warn('[admin-photos] could not list the website photos:', e.message);
   }
@@ -5208,6 +7029,7 @@ export async function handleAdminPhotosList(req, res) {
     photos: photos.map((p) => ({
       ...p,
       url: p.bucket === JOB_PHOTO_BUCKET ? signed.get(p.path) || null : p.ref,
+      thumb_url: p.bucket === JOB_PHOTO_BUCKET ? signed.get(thumbPathOf(p.path)) || null : null,
       on_website: onSite ? onSite.has(p.showcase_name) : null,
       website_url: onSite?.has(p.showcase_name)
         ? showcasePublicUrl(p.showcase_name, SUPABASE_URL)
@@ -5240,6 +7062,10 @@ export async function handleAdminPhotosFeature(req, res) {
   if (auth.error) return res.status(auth.status).json({ error: auth.error });
   const refs = Array.isArray(req.body?.refs) ? req.body.refs.slice(0, 50) : [];
   if (!refs.length) return res.status(400).json({ error: 'refs required' });
+  // { ref: base64 } - the web-sized JPEG Admin made of each photo, so the
+  // carousel serves that instead of the original (uploadToShowcase). A photo
+  // without one, or with one that is not a JPEG under the cap, is copied.
+  const web = req.body?.web && typeof req.body.web === 'object' ? req.body.web : {};
   const opts = jobPhotoOpts();
   const done = [];
   const failed = [];
@@ -5249,7 +7075,12 @@ export async function handleAdminPhotosFeature(req, res) {
   for (const ref of refs) {
     const src = photoSource(ref, SUPABASE_URL);
     if (src && !src.webOk) notAllowed.push(ref);
-    else if (src && (await copyToShowcase(src, opts))) done.push(ref);
+    else if (
+      src &&
+      ((typeof web[ref] === 'string' && (await uploadToShowcase(src, web[ref], opts))) ||
+        (await copyToShowcase(src, opts)))
+    )
+      done.push(ref);
     else failed.push(ref);
   }
   // New photos go to the end of the carousel, in the order they were picked.
@@ -5406,10 +7237,109 @@ async function verifyAdminSession(access_token, SERVICE_KEY) {
   return { sb, user, aal };
 }
 
+// Admin > Bookings > Cancel. Used to be a browser-side update with the anon
+// key, which could cancel a COMPLETED job and leave the parts it used out of
+// stock for good - the admin's Cancel button shows on every booking that is
+// not cancelled yet, completed ones included. Now it cancels here and gives
+// the parts back (revertJobStock, a no-op for a job that never used any).
+// Matches only a booking that is not cancelled yet, so the return fires on
+// the transition and a double click cannot return the stock twice.
+export async function handleAdminCancelBooking(req, res) {
+  const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
+  const auth = await verifyAdminSession(req.body?.access_token, SERVICE_KEY);
+  if (auth.error) return res.status(auth.status).json({ error: auth.error });
+  const id = req.body?.id;
+  if (!id) return res.status(400).json({ error: 'id required' });
+  // Stored as plain text, escaped wherever it is shown (admin.js and app.js).
+  const reason =
+    typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) || null : null;
+  const r = await fetch(
+    `${SUPABASE_URL}/rest/v1/bookings?id=eq.${encodeURIComponent(id)}&status=neq.cancelled`,
+    {
+      method: 'PATCH',
+      headers: {
+        apikey: SERVICE_KEY,
+        Authorization: `Bearer ${SERVICE_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify({ status: 'cancelled', cancellation_reason: reason }),
+    }
+  );
+  if (!r.ok) return res.status(500).json({ error: 'Could not cancel the booking' });
+  const rows = await r.json().catch(() => []);
+  if (!Array.isArray(rows) || !rows.length)
+    return res.status(409).json({ error: 'Booking not found or already cancelled' });
+  const returned = await revertJobStock(id, SERVICE_KEY, String(auth.user?.email || 'admin'));
+  const bk = rows[0];
+  const reasons = {
+    'Client request': 'client',
+    'Mechanic unavailable': 'mechanic',
+    Weather: 'weather',
+  };
+  const cancelReason = Object.hasOwn(reasons, req.body?.reason_code)
+    ? reasons[req.body.reason_code]
+    : '';
+
+  // The visit fee goes back only when the admin ticked "Refund" - the modal
+  // ticks it by the same rule the client's own cancel follows (terms.html
+  // section 6), and Diego can untick it. Never for a finished job. Runs after
+  // the cancel matched, so a double click cannot refund twice: the second
+  // click finds the booking already cancelled and stops at the 409 above.
+  // null = not asked for, so the toast only speaks when a refund was tried.
+  let refunded = null;
+  let refundAmount = Number(bk.callout_fee) || 0;
+  if (req.body?.refund === true && bk.stripe_payment_intent_id && !bk.completed_at) {
+    refunded = false;
+    try {
+      const refund = await new Stripe(process.env.STRIPE_SECRET_KEY).refunds.create({
+        payment_intent: bk.stripe_payment_intent_id,
+      });
+      refunded = true;
+      if (Number(refund?.amount) > 0) refundAmount = refund.amount / 100;
+    } catch (e) {
+      console.error('[admin-cancel] Stripe refund failed:', bk.id, e.message);
+    }
+  }
+
+  // Only a visit that was still ahead is news to the client: cancelling a
+  // finished job to put its parts back, or a past one, is bookkeeping. null =
+  // not attempted, so the admin's toast only speaks when an email was tried.
+  let emailed = null;
+  if (
+    req.body?.notify_client !== false &&
+    bk.client_email &&
+    !bk.completed_at &&
+    String(bk.scheduled_date || '') >= sydneyToday()
+  ) {
+    const late =
+      cancelReason === 'client' && hoursUntilAppointment(bk.scheduled_date, bk.scheduled_time) < 24;
+    emailed = await emailClientCancellation(bk, {
+      cancelReason,
+      // What happened to the fee. Not refunded and not a late cancel by the
+      // client: "we'll be in touch", and Diego sorts it out by hand.
+      refundState: !bk.stripe_payment_intent_id
+        ? ''
+        : refunded
+          ? 'refunded'
+          : late && refunded === null
+            ? 'late'
+            : 'contact',
+      refundAmount,
+    });
+  }
+  return res.status(200).json({
+    booking: bk,
+    parts_returned: returned,
+    emailed,
+    refunded,
+    refund_amount: refundAmount,
+  });
+}
+
 // Cleans up a booking's synced calendar event after an admin-side cancel
-// (admin.js's confirmCancel() cancels the booking directly via the browser
-// Supabase client, so this is the one server hop needed to reach the Google
-// Calendar credentials, which must never be exposed client-side).
+// (admin.js's confirmCancel() cancels through handleAdminCancelBooking, but the
+// Google Calendar credentials live only here and must never reach the browser).
 async function handleAdminDeleteCalendarEvent(req, res) {
   const { access_token, event_id } = req.body;
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
@@ -5420,9 +7350,18 @@ async function handleAdminDeleteCalendarEvent(req, res) {
   return res.status(200).json({ ok });
 }
 
-async function handleAdminServicesSave(req, res) {
-  const { access_token, id, name, category, price, duration_min, duration_max, description } =
-    req.body;
+export async function handleAdminServicesSave(req, res) {
+  const {
+    access_token,
+    id,
+    name,
+    category,
+    price,
+    duration_min,
+    duration_max,
+    description,
+    active,
+  } = req.body;
   const SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY;
   const auth = await verifyAdminSession(access_token, SERVICE_KEY);
   if (auth.error) return res.status(auth.status).json({ error: auth.error });
@@ -5441,6 +7380,11 @@ async function handleAdminServicesSave(req, res) {
     duration_max: duration_max === '' || duration_max === null ? null : parseInt(duration_max),
     description: description ? String(description).trim() : null,
   };
+  // Hidden, not deleted (isServiceHidden). Only written when the form sent it,
+  // so a save from an admin.js still cached without the checkbox cannot flip
+  // a hidden service back on - and a new service starts visible.
+  if (typeof active === 'boolean') payload.active = active;
+  else if (!id) payload.active = true;
 
   const { data, error } = id
     ? await auth.sb.from('services').update(payload).eq('id', id).select().maybeSingle()
@@ -5730,6 +7674,8 @@ async function handleAdminServicesDelete(req, res) {
 //     role sees the table, which means only this file can count it.
 //  2. PostHog - the Personal API Key reads every event of the business. It is
 //     read here from the environment and never sent to the browser.
+//  3. Google Search Console - read with the stored Google refresh token
+//     (api/_search-console.js), which never leaves the server either.
 //
 // Lives in auth.js rather than its own api/analytics.js because the Hobby plan
 // caps a deployment at 12 Serverless Functions and /api is already at 12 (same
@@ -5744,13 +7690,20 @@ async function handleAdminAnalytics(req, res) {
   const days = Math.min(Math.max(parseInt(req.body?.days, 10) || 30, 1), 730);
 
   // allSettled-style independence: reconciliation talks to Stripe, and a slow
-  // or down Stripe must not take the traffic card with it.
-  const [checkout, traffic, recon] = await Promise.all([
+  // or down Stripe must not take the traffic card with it. Search Console is
+  // the same: Google failing costs the Google Search card and nothing else.
+  const [checkout, traffic, recon, search] = await Promise.all([
     readCheckoutAttempts(auth.sb),
     readPostHog(days),
     readReconciliation(auth.sb, days).catch((e) => ({ days, error: e.message })),
+    readSearchConsole(days).catch((e) => ({
+      configured: true,
+      connected: true,
+      code: 'error',
+      error: e.message,
+    })),
   ]);
-  return res.status(200).json({ checkout, traffic, recon });
+  return res.status(200).json({ checkout, traffic, recon, search });
 }
 
 // A snapshot, NOT a running total: js/app.js upserts one row per client when
@@ -6005,6 +7958,24 @@ async function readPostHog(days) {
     ctas: `select properties.button_text as label, properties.location as location, count() as clicks
            from events where event = 'cta_clicked' and timestamp > ${since} and ${live}
            group by label, location order by clicks desc limit 12`,
+    // Visitors card. Sections and screens are sent by js/landing-inline.js and
+    // js/router.js with a name and seconds only.
+    sections: `select properties.section as section, count(distinct person_id) as visitors,
+               round(avg(properties.seconds), 1) as avg_seconds
+               from events where event = 'section_viewed' and timestamp > ${since} and ${live}
+               group by section order by visitors desc limit 15`,
+    screens: `select properties.screen as screen, count() as exits,
+              round(avg(properties.seconds), 1) as avg_seconds
+              from events where event = 'screen_left' and timestamp > ${since} and ${live}
+              group by screen order by exits desc limit 15`,
+    // Autocaptured clicks. Labels with a digit or an @ are dropped: those are
+    // the ones that can hold an address, a phone or an email, and a button's
+    // label is not worth that risk. Prices lose out too; accepted.
+    clicks: `select properties.$el_text as label, count() as clicks
+             from events where event = '$autocapture' and timestamp > ${since} and ${live}
+             and length(properties.$el_text) between 1 and 40
+             and not match(properties.$el_text, '[0-9@]')
+             group by label order by clicks desc limit 15`,
   };
 
   // allSettled, not all: these are eight independent questions, and one bad
@@ -6052,10 +8023,22 @@ async function readPostHog(days) {
     // sequence, it just counts each value of the `step` property.
     funnel: list('funnel', ([step, people]) => ({ step, people })),
     booking_completed: completed ? (completed[0]?.[0] ?? 0) : null,
+    sections: list('sections', ([section, visitors, avg_seconds]) => ({
+      section,
+      visitors,
+      avg_seconds,
+    })),
+    screens: list('screens', ([screen, exits, avg_seconds]) => ({ screen, exits, avg_seconds })),
+    clicks: list('clicks', ([label, clicks]) => ({ label, clicks })),
   };
 }
 
+import { handleShop } from './_shop.js';
+import { handleShopAdmin } from './_shop-admin.js';
+import { handleSiteReview, handleAdminSiteReviews } from './_site-reviews.js';
 import { withSentry, captureMessage } from './_sentry.js';
+import { emailFrame, emailButton, INK, FAINT } from './_email-frame.js';
+import { translateEmailHtml, translateEmailSubject, emailLocale } from './_email-i18n.js';
 export default withSentry(handler, 'auth');
 async function handler(req, res) {
   const role = req.body?.type || req.body?.role || req.query?.role || 'admin';
@@ -6064,9 +8047,19 @@ async function handler(req, res) {
   // redirects rather than the POST+JSON shape guard() enforces. They still get
   // a limiter of their own - skipping guard() also skipped the rate limit,
   // which left them the only endpoints here free to hammer.
+  // La tienda de repuestos. Va ANTES del guard de abajo por el mismo motivo
+  // que get-availability: el catalogo se lee con GET y ese guard solo admite
+  // POST, asi que desde aca abajo la tienda contestaba 405 a todo. Tiene su
+  // propio guard adentro (api/_shop.js), con su propio limite.
+  if (role === 'shop') return handleShop(req, res);
+
   if (role === 'get-availability') {
     if (await rateLimit(req, res, { max: 30, windowMs: 60000, key: 'get-availability' })) return;
     return handleGetAvailability(req, res);
+  }
+  if (role === 'next-available') {
+    if (await rateLimit(req, res, { max: 30, windowMs: 60000, key: 'next-available' })) return;
+    return handleNextAvailable(req, res);
   }
   if (role === 'google-calendar-connect') {
     if (await rateLimit(req, res, { max: 10, windowMs: 60000, key: 'cal-connect' })) return;
@@ -6096,6 +8089,7 @@ async function handler(req, res) {
           role === 'hold-slot' ||
           role === 'check-coverage' ||
           role === 'closed-until' ||
+          role === 'parts-prices' ||
           // Analytics is one authenticated admin changing a date filter, not a
           // login attempt - the default 5/min locks the screen out on the third
           // range change.
@@ -6103,10 +8097,18 @@ async function handler(req, res) {
           // Same reason: the Finance screen re-reads the expenses on every
           // change of month, quarter or year, and 5/min locks it on the third.
           role === 'admin-expenses-list' ||
+          role === 'admin-finance-income' ||
+          role.startsWith('admin-gift-cards-') ||
           // One call per photo that arrives in an open chat.
           role === 'photo-sign' ||
           // Admin > Photos re-reads the list after every select-and-act.
           role.startsWith('admin-photos-') ||
+          // Admin > Spare Parts: +/- stock and reloads after each change.
+          role.startsWith('admin-inventory-') ||
+          // Admin > Shop Orders re-reads the list after every step it moves.
+          role === 'admin-shop' ||
+          // Admin > Reviews re-reads the list after every hide or show.
+          role === 'admin-site-reviews' ||
           role.startsWith('client-')
         ? 20
         : 5;
@@ -6118,6 +8120,7 @@ async function handler(req, res) {
   if (role === 'track-route') return handleTrackRoute(req, res);
   if (role === 'public-booking-list') return handlePublicBookingList(req, res);
   if (role === 'public-mechanics') return handlePublicMechanics(req, res);
+  if (role === 'parts-prices') return handlePartsPrices(req, res);
   if (role === 'consume-code') return handleConsumeCode(req, res);
   if (role === 'client-review') return handleClientReview(req, res);
   if (role === 'mechanic-update-status') return handleMechanicUpdateStatus(req, res);
@@ -6172,11 +8175,15 @@ async function handler(req, res) {
   if (role === 'admin-services-save') return handleAdminServicesSave(req, res);
   if (role === 'admin-create-booking') return handleAdminCreateBooking(req, res);
   if (role === 'admin-services-delete') return handleAdminServicesDelete(req, res);
+  if (role === 'admin-cancel-booking') return handleAdminCancelBooking(req, res);
   if (role === 'admin-delete-calendar-event') return handleAdminDeleteCalendarEvent(req, res);
   if (role === 'submit-claim') return handleSubmitClaim(req, res);
   if (role === 'admin-orphan-audit') return handleAdminOrphanAudit(req, res);
   if (role === 'admin-privacy-plan') return handleAdminPrivacyPlan(req, res);
   if (role === 'admin-expenses-list') return handleAdminExpensesList(req, res);
+  if (role === 'admin-finance-income') return handleAdminFinanceIncome(req, res);
+  if (role === 'admin-gift-cards-check') return handleAdminGiftCardsCheck(req, res);
+  if (role === 'admin-gift-cards-issue') return handleAdminGiftCardsIssue(req, res);
   if (role === 'admin-expenses-save') return handleAdminExpensesSave(req, res);
   if (role === 'admin-closed-until') return handleAdminClosedUntil(req, res);
   if (role === 'admin-expenses-delete') return handleAdminExpensesDelete(req, res);
@@ -6185,8 +8192,44 @@ async function handler(req, res) {
   if (role === 'admin-photos-feature') return handleAdminPhotosFeature(req, res);
   if (role === 'admin-photos-unfeature') return handleAdminPhotosUnfeature(req, res);
   if (role === 'admin-photos-order') return handleAdminPhotosOrder(req, res);
+  if (role === 'admin-inventory-list') return handleAdminInventoryList(req, res);
+  if (role === 'admin-inventory-upsert') return handleAdminInventoryUpsert(req, res);
+  if (role === 'admin-inventory-restock') return handleAdminInventoryMove(req, res, 'restock');
+  if (role === 'admin-inventory-adjust') return handleAdminInventoryMove(req, res, 'adjustment');
+  if (role === 'admin-inventory-active') return handleAdminInventoryActive(req, res);
+  if (role === 'admin-inventory-history') return handleAdminInventoryHistory(req, res);
+  if (role === 'admin-inventory-summary') return handleAdminInventorySummary(req, res);
+  if (role === 'admin-inventory-reorder') return handleAdminInventoryReorder(req, res);
   if (role === 'admin-claims-update') return handleAdminClaimsUpdate(req, res);
   if (role === 'admin-set-mechanic-pin') return handleAdminSetMechanicPin(req, res);
+  if (role === 'admin-translate-bio') return handleAdminTranslateBio(req, res);
   if (role === 'admin-analytics') return handleAdminAnalytics(req, res);
+  // Admin > Shop Orders. The admin check happens HERE, before the module is
+  // reached: api/_shop-admin.js never decides who gets in.
+  if (role === 'admin-shop') {
+    const auth = await verifyAdminSession(
+      req.body?.access_token,
+      process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY
+    );
+    if (auth.error) return res.status(auth.status).json({ error: auth.error });
+    return handleShopAdmin(req, res, auth.sb);
+  }
+  // drbikesydney.com.au/reviews. Anonymous on purpose; the default 5/min per
+  // IP above plus Turnstile and the daily cap inside are its limits.
+  if (role === 'site-review') {
+    return handleSiteReview(req, res, {
+      supabaseUrl: SUPABASE_URL,
+      serviceKey: process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY,
+    });
+  }
+  // Admin > Reviews. Same shape as admin-shop: the admin check is here.
+  if (role === 'admin-site-reviews') {
+    const auth = await verifyAdminSession(
+      req.body?.access_token,
+      process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_KEY
+    );
+    if (auth.error) return res.status(auth.status).json({ error: auth.error });
+    return handleAdminSiteReviews(req, res, auth.sb);
+  }
   return handleAdmin(req, res);
 }

@@ -117,9 +117,14 @@ export function createServiceCard(service) {
 }
 
 // ── Time Slot ─────────────────────────────────────────────────────────────────
-export function createTimeSlot(time, available = true, isSelected = false) {
+// `reason` comes from the availability endpoint. A slot closed for a reason the
+// client should hear (a job too long to start that late) stays tappable, so the
+// tap can say why - see the 'long-service' handler in js/app.js renderTimes.
+export function createTimeSlot(time, available = true, isSelected = false, reason = null) {
+  const explain = !available && reason ? ` data-reason="${reason}"` : '';
+  const off = available ? '' : explain ? 'aria-disabled="true"' : 'disabled aria-disabled="true"';
   return `
-<button class="time-slot${available ? '' : ' time-slot--unavailable'}${isSelected ? ' selected' : ''}" ${available ? '' : 'disabled aria-disabled="true"'} data-time="${time}" type="button">
+<button class="time-slot${available ? '' : ' time-slot--unavailable'}${isSelected ? ' selected' : ''}" ${off}${explain} data-time="${time}" type="button">
   ${time}
 </button>`;
 }
@@ -158,6 +163,17 @@ export function createSummaryRow(label, value) {
   <span class="summary-row__label">${label}</span>
   <span class="summary-row__value">${value}</span>
 </div>`;
+}
+
+// Database text (service names are typed in Admin > Services) goes into HTML
+// escaped, like js/app.js escapeHtml.
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // ── Booking Card ─────────────────────────────────────────────────────────────
@@ -206,7 +222,7 @@ export function createBookingCard(booking) {
 <div class="booking-card" data-booking-id="${id}" style="border-left:4px solid ${s.border}">
   <div class="booking-card__date" style="font-size:18px;font-weight:800;color:var(--navy);text-align:center;line-height:1.1;flex-shrink:0;width:44px">${dateLabel}</div>
   <div class="booking-card__info">
-    <div class="booking-card__service">${service_name || 'Service'}</div>
+    <div class="booking-card__service">${escapeHtml(service_name || 'Service')}</div>
     <div style="font-size:12px;color:var(--gray);margin-top:2px">${toDisplayTime(scheduled_time)}</div>
     ${rating ? `<div class="booking-card__rating" style="margin-top:4px">${createStarRating(rating, false)}</div>` : ''}
   </div>

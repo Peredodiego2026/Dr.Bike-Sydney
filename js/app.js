@@ -65,8 +65,19 @@ import {
   announce,
 } from './components.js';
 import { openGiftCardModal } from './gift-card.js';
+import { openPartsPrices } from './parts-prices.js';
 import { getRiderTier } from './rider-tier.js';
-import { toDbTime, toDisplayTime, sameTime } from './time-format.js';
+import {
+  renderShop,
+  renderShopProduct,
+  renderCart,
+  renderShopCheckout,
+  mountShopBand,
+  configureShop,
+} from './shop-ui.js';
+import { canSeeShop } from './shop.js';
+import { toDbTime, toDisplayTime, sameTime, timeToMinutes } from './time-format.js';
+import { questionsFor } from './triage-questions.js';
 import {
   getLang,
   setLang,
@@ -96,6 +107,16 @@ window.appState = {
   bikeId: null,
   trackingToken: null,
   preferredMechanicId: null,
+  // The optional questions answered under the chosen service (step 1):
+  // { question_id: "answer" }. See "The triage" above renderBookService().
+  triage: {},
+  // The photo of the bike the client took in step 1, as a data URL. DELIBERATELY
+  // not persisted: saveBookingDraft() destructures the fields it keeps by name,
+  // so adding it there is the only way it could reach localStorage - and a
+  // 400 KB data URL eats the 5 MB quota and breaks the whole draft, which is
+  // what holds a half-built booking together. Accepted consequence: a reload
+  // loses the photo and brings everything else back.
+  triagePhoto: null,
   // Service to auto-select when the wizard opens, as an id OR a name - the
   // landing page CTAs only know the name printed on the card they sit in.
   // Consumed and cleared by renderBookService()'s step 1.
@@ -139,11 +160,11 @@ function goAfterLogin() {
 
 function saveBookingDraft(step) {
   try {
-    const { service, date, time, location, bikeId } = window.appState;
+    const { service, date, time, location, bikeId, triage } = window.appState;
     if (!service && !date && !time) return; // nothing worth keeping yet
     localStorage.setItem(
       BOOKING_DRAFT_KEY,
-      JSON.stringify({ service, date, time, location, bikeId, step, savedAt: Date.now() })
+      JSON.stringify({ service, date, time, location, bikeId, triage, step, savedAt: Date.now() })
     );
   } catch {}
 }
@@ -182,13 +203,18 @@ function clearBookingDraft() {
   const stillAhead = (ds) => {
     if (!ds) return false;
     const [y, m, day] = String(ds).split('-').map(Number);
-    return new Date(y, (m || 1) - 1, day || 1) >= today;
+    const dt = new Date(y, (m || 1) - 1, day || 1);
+    // A draft saved before Sundays closed (12-nov-2026) must not bring one back.
+    return dt >= today && dt.getDay() !== 0;
   };
   window.appState.service = d.service || null;
   window.appState.date = stillAhead(d.date) ? d.date : null;
   window.appState.time = window.appState.date ? d.time || null : null;
   window.appState.location = d.location || 'Home';
   window.appState.bikeId = d.bikeId || null;
+  // Through askedAnswers, not as-is: localStorage is the one input here that
+  // nothing validated, and it ends up in the request body.
+  window.appState.triage = askedAnswers(d.service, d.triage);
   window.__bookingDraftStep = window.appState.date && window.appState.time ? d.step : null;
 })();
 
@@ -458,8 +484,22 @@ async function loadTimeSlots(screen, date, serviceId) {
     });
     return;
   }
-  grid.innerHTML = slots.map((s) => createTimeSlot(s.time, s.available, false)).join('');
-  grid.querySelectorAll('.time-slot:not([disabled])').forEach((btn) => {
+  grid.innerHTML = slots.map((s) => createTimeSlot(s.time, s.available, false, s.reason)).join('');
+  // A job must finish by 5pm (Diego, 26-oct-2026), so a long service's late
+  // hours are shown unavailable but still answer a tap, with the reason and
+  // the last hour that works for it, instead of just not working.
+  const lastStart = slots.find((s) => s.reason === 'long-service')?.until || '';
+  grid.querySelectorAll('.time-slot[data-reason="long-service"]').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      showToast(
+        translateValue(
+          'The latest start for this service is LASTSTART, due to the complexity of the job.'
+        ).replace('LASTSTART', lastStart),
+        'error'
+      )
+    );
+  });
+  grid.querySelectorAll('.time-slot:not([disabled]):not([data-reason])').forEach((btn) => {
     btn.addEventListener('click', () => {
       grid.querySelectorAll('.time-slot').forEach((s) => s.classList.remove('selected'));
       btn.classList.add('selected');
@@ -615,7 +655,10 @@ function feeCheckAnimateAmount(el) {
   requestAnimationFrame(tick);
 }
 
-function openFeeCheckModal() {
+// `suburb`: what the home's "Do you come to my suburb?" box typed, checked
+// straight away. The hero button passes its click event, so only a string
+// counts.
+function openFeeCheckModal(suburb) {
   document.getElementById('fee-check-overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'fee-check-overlay';
@@ -694,7 +737,14 @@ function openFeeCheckModal() {
       box.querySelector('.fee-check-submit')?.click();
     }
   });
-  box.querySelector('.fee-check-input').focus();
+  const typed = typeof suburb === 'string' ? suburb.trim() : '';
+  if (typed.length >= 3) {
+    submit(typed);
+    return;
+  }
+  const input = box.querySelector('.fee-check-input');
+  input.value = typed;
+  input.focus();
 }
 
 // ── Book a Service (3-step wizard) ───────────────────────────────────────────
@@ -735,6 +785,241 @@ function showEmergencyServiceModal() {
 // error we already know about - leaving the reader with a spinner that never
 // resolves, which is the exact thing this is here to stop.
 let _servicesError = null;
+
+// ── The triage ───────────────────────────────────────────────────────────────
+// A few short questions that unfold under the service card the client tapped,
+// so the mechanic knows whether he has the right part BEFORE he drives out
+// (docs/superpowers/specs/2026-10-22-triage-reserva-design.md). Which questions
+// a service asks lives in js/triage-questions.js; this is only how they are
+// drawn, remembered and sent.
+//
+// ALL of it is optional - the owner decided that explicitly. Nothing in this
+// block may disable, hide or otherwise gate the Continue button, and the button
+// is not named anywhere in it on purpose.
+//
+// The answers are { question_id: "text" } in window.appState.triage. The text
+// is the English literal the catalogue defines, because Admin reads it back and
+// the server stores it as it came; only the label drawn on a chip is
+// translated.
+
+// What `service` actually asks, as non-empty text, and nothing else. This is
+// the one gate between the answers a client has typed (or an old draft
+// remembers) and the request body: a stale answer to a question this service
+// does not ask would be stored against a job it was never given for.
+function askedAnswers(service, triage) {
+  if (!service || !triage || typeof triage !== 'object') return {};
+  const asked = new Set(questionsFor(service).map((q) => q.id));
+  const out = {};
+  for (const [id, value] of Object.entries(triage)) {
+    if (asked.has(id) && typeof value === 'string' && value.trim()) out[id] = value.trim();
+  }
+  return out;
+}
+
+// Choosing a service is the ONLY moment the answers can go stale, so it is the
+// only way a service is chosen: the tap and Book Again both come through here.
+// Brand, tyre size and speeds are answers about one kind of job, so another
+// category starts clean; inside a category what is still asked is kept.
+function applyServiceChange(state, svc) {
+  const prev = state.service;
+  state.service = svc;
+  state.triage =
+    prev && svc && prev.category === svc.category ? askedAnswers(svc, state.triage) : {};
+}
+
+// Empty text removes the answer: a field the client cleared is "no answer", not
+// an answer that happens to be empty.
+function setTriageAnswer(state, id, value) {
+  const next = { ...state.triage };
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (text) next[id] = text;
+  else delete next[id];
+  state.triage = next;
+}
+
+// The block that goes under the selected card: flat chips, everything visible at
+// once, no accordion inside (the owner's design). '' when the service asks
+// nothing (Emergency Service), so there is never an empty frame.
+function renderTriage(service, answers = {}) {
+  const questions = questionsFor(service);
+  if (!questions.length) return '';
+
+  // Diego stocks one colour of bar tape, black, so there is nothing to ask: say
+  // it, or the client assumes there is a choice.
+  const note =
+    service?.name === 'Bar Tape Install'
+      ? '<div class="triage__note">The bar tape we fit comes in black.</div>'
+      : '';
+
+  const body = questions
+    .map((q) => {
+      const id = `tq-${q.id}`;
+      const hint = q.hint
+        ? `<div class="triage__hint" id="${id}-hint">${escapeHtml(q.hint)}</div>`
+        : '';
+      const describedBy = q.hint ? ` aria-describedby="${id}-hint"` : '';
+      if (q.free) {
+        return `
+      <div class="triage__q">
+        <label class="triage__ask" for="${id}">${escapeHtml(q.ask)}</label>
+        ${hint}
+        <input type="text" class="triage__input" id="${id}" data-q="${q.id}" maxlength="200" autocomplete="off"${describedBy} value="${escapeHtml(answers[q.id] || '')}">
+      </div>`;
+      }
+      const chips = q.options
+        .map((opt) => {
+          const on = answers[q.id] === opt;
+          return `<button type="button" class="triage__chip${on ? ' is-on' : ''}" data-q="${q.id}" data-value="${escapeHtml(opt)}" aria-pressed="${on}">${escapeHtml(opt)}</button>`;
+        })
+        .join('');
+      return `
+      <div class="triage__q" role="group" aria-labelledby="${id}"${describedBy}>
+        <div class="triage__ask" id="${id}">${escapeHtml(q.ask)}</div>
+        ${hint}
+        <div class="triage__chips">${chips}</div>
+      </div>`;
+    })
+    .join('');
+
+  // The photo, last, after the questions. Optional like all of it, and the one
+  // thing a client can hand over that words cannot: which part, which standard,
+  // which era of the same model.
+  //
+  // The preview is drawn from the STATE, not from the file input: the photo
+  // outlives a re-draw of the panel (coming back from step 2, or switching
+  // service inside the category), so a panel that showed nothing would look
+  // like the photo had been lost and the client would take another.
+  const photo = window.appState?.triagePhoto || '';
+  const shot = `
+      <div class="triage__photo-shot${photo ? ' is-on' : ''}">
+        <img class="triage__photo-img" alt="The photo of your bike"${photo ? ` src="${escapeHtml(photo)}"` : ''}>
+        <button type="button" class="triage__photo-drop">Remove photo</button>
+      </div>`;
+
+  return `
+    <div class="triage" id="triage-panel" role="group" aria-labelledby="triage-title">
+      <div class="triage__title" id="triage-title">Help us bring the right part</div>
+      <div class="triage__sub">Optional. Skip anything you are not sure about.</div>
+      ${note}
+      ${body}
+      <div class="triage__photo" role="group" aria-labelledby="tq-photo" aria-describedby="tq-photo-hint">
+        <div class="triage__ask" id="tq-photo">Add a photo of your bike</div>
+        <div class="triage__hint" id="tq-photo-hint">It is how the mechanic knows which parts to bring before he heads out.</div>
+        <input type="file" accept="image/*" capture="environment" class="triage__photo-file" id="tq-photo-file">
+        <button type="button" class="triage__photo-btn"><span aria-hidden="true">&#128247;</span> Take a photo</button>
+        ${shot}
+        <div class="triage__photo-msg" role="status"></div>
+      </div>
+    </div>`;
+}
+
+// Takes the photo back out of everywhere it is: the state, the preview, and the
+// input (whose `value` has to be cleared, or picking the SAME file again fires
+// no change event and nothing happens).
+function clearTriagePhoto(panel) {
+  window.appState.triagePhoto = null;
+  const input = panel.querySelector('.triage__photo-file');
+  if (input) input.value = '';
+  panel.querySelector('.triage__photo-shot')?.classList.remove('is-on');
+  panel.querySelector('.triage__photo-img')?.removeAttribute('src');
+  const msg = panel.querySelector('.triage__photo-msg');
+  if (msg) msg.textContent = '';
+}
+
+// One listener pair on the panel, not one per chip: the panel is rebuilt every
+// time a service is picked. The chips are updated in place rather than
+// re-rendered, so a field the client is typing in keeps its focus.
+// Every answer saves the draft as step 'service', which is what the card tap
+// records: the triage is part of step 1, not a step of its own, so there is no
+// 'triage' step to invent.
+function bindTriage(panel) {
+  panel.addEventListener('click', (e) => {
+    // The file input is hidden, so the button is the control a finger and a
+    // keyboard can both reach.
+    if (e.target.closest('.triage__photo-btn')) {
+      panel.querySelector('.triage__photo-file')?.click();
+      return;
+    }
+    if (e.target.closest('.triage__photo-drop')) {
+      clearTriagePhoto(panel);
+      return;
+    }
+    const chip = e.target.closest('.triage__chip');
+    if (!chip) return;
+    const { q, value } = chip.dataset;
+    // Tapping the chosen answer again takes it back.
+    const taken = window.appState.triage?.[q] === value;
+    setTriageAnswer(window.appState, q, taken ? '' : value);
+    chip
+      .closest('.triage__chips')
+      .querySelectorAll('.triage__chip')
+      .forEach((c) => {
+        const on = !taken && c === chip;
+        c.classList.toggle('is-on', on);
+        c.setAttribute('aria-pressed', String(on));
+      });
+    saveBookingDraft('service');
+  });
+  panel.addEventListener('input', (e) => {
+    const field = e.target.closest('.triage__input');
+    if (!field) return;
+    setTriageAnswer(window.appState, field.dataset.q, field.value);
+    saveBookingDraft('service');
+  });
+  // The photo. Nothing here saves the draft: the photo is the one thing in the
+  // triage that must never reach localStorage (see window.appState.triagePhoto).
+  panel.addEventListener('change', async (e) => {
+    if (!e.target.closest('.triage__photo-file')) return;
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const msg = panel.querySelector('.triage__photo-msg');
+    if (msg) msg.textContent = '';
+    try {
+      // 1600/0.8, not the 1920/0.82 default: this is to recognise a part, not
+      // to keep a gallery.
+      const dataUrl = await compressImageToBase64(file, 1600, 0.8);
+      // A hard ceiling BEFORE it travels. Vercel refuses an over-sized body
+      // before the handler even runs, so a huge photo cannot be allowed to
+      // leave: it would take the booking down with it. 3,000,000 characters of
+      // base64 is roughly 2.2 MB of JPEG.
+      if (dataUrl.length > 3_000_000) {
+        clearTriagePhoto(panel);
+        if (msg) msg.textContent = 'That photo is too big to send. Your booking is not affected.';
+        return;
+      }
+      window.appState.triagePhoto = dataUrl;
+      panel.querySelector('.triage__photo-img')?.setAttribute('src', dataUrl);
+      panel.querySelector('.triage__photo-shot')?.classList.add('is-on');
+    } catch (err) {
+      // A HEIC the canvas cannot read, a file that is not really an image. The
+      // triage stays usable and the booking is untouched.
+      clearTriagePhoto(panel);
+      if (msg) msg.textContent = 'We could not read that photo. Your booking is not affected.';
+      console.warn('[triage] photo not usable:', err?.message || err);
+    }
+  });
+}
+
+// Unfolds the questions under `card`. One panel at a time: choosing another
+// service folds the last one. Returns false when there is nothing to unfold, so
+// the caller can carry on exactly as it did before the triage existed.
+function showTriage(card, svc) {
+  const list = card.closest('#step1-services');
+  list?.querySelectorAll('#triage-panel').forEach((p) => p.remove());
+  list?.querySelectorAll('.service-card.has-triage').forEach((c) => {
+    c.classList.remove('has-triage');
+    c.removeAttribute('aria-expanded');
+    c.removeAttribute('aria-controls');
+  });
+  const html = renderTriage(svc, window.appState.triage);
+  if (!html) return false;
+  card.insertAdjacentHTML('afterend', html);
+  card.classList.add('has-triage');
+  card.setAttribute('aria-expanded', 'true');
+  card.setAttribute('aria-controls', 'triage-panel');
+  bindTriage(card.nextElementSibling);
+  return true;
+}
 
 async function renderBookService() {
   const screen = document.querySelector('[data-screen="book-service"]');
@@ -974,6 +1259,19 @@ async function renderBookService() {
       }
     });
 
+    // A question asked on the home (openHomeDiag) is answered here, and only
+    // once the services are in: the answer's Book button selects their card.
+    const handoff = window.__pendingDiag;
+    if (handoff && _services) {
+      window.__pendingDiag = null;
+      if (handoff.file) {
+        runAIDiagnosis(screen, handoff.file);
+      } else {
+        screen.querySelector('#diag-text').value = handoff.text;
+        runAIDiagnosisText(screen);
+      }
+    }
+
     const continueBtn = screen.querySelector('#s1-continue');
 
     if (window.appState.service) {
@@ -981,6 +1279,9 @@ async function renderBookService() {
       if (pre) {
         pre.classList.add('selected');
         continueBtn.disabled = false;
+        // Coming back from step 2 (or resuming a draft): their answers are
+        // still there, so the questions are too.
+        showTriage(pre, window.appState.service);
       }
     }
 
@@ -999,7 +1300,7 @@ async function renderBookService() {
         screen.querySelectorAll('.service-card').forEach((c) => c.classList.remove('selected'));
         card.classList.add('selected');
         const prev = window.appState.service;
-        window.appState.service = svc;
+        applyServiceChange(window.appState, svc);
         saveBookingDraft('service');
         if (!prev || prev.id !== window.appState.service?.id) {
           window.appState.date = null;
@@ -1013,7 +1314,23 @@ async function renderBookService() {
             ],
           });
         continueBtn.disabled = false;
-        renderStep2();
+        // A tap used to jump straight to step 2 (f0b35985, 2026-06-20). Now the
+        // service's questions unfold under the card and Continue moves on, which
+        // is the whole point of putting them in step 1 and not on a new screen.
+        // A service that asks nothing has nothing to unfold, so it still goes
+        // straight on, exactly as before.
+        if (showTriage(card, svc)) {
+          // Without this the questions land below the fold, behind the Continue
+          // bar, and the client never learns they are there.
+          card.scrollIntoView({
+            block: 'start',
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+              ? 'auto'
+              : 'smooth',
+          });
+        } else {
+          renderStep2();
+        }
       });
       card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') card.click();
@@ -1050,7 +1367,7 @@ async function renderBookService() {
           <div class="section-label" style="margin-top:8px">Which bike?</div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;padding:4px 0" id="bike-chips">
             <button class="bike-chip active" data-bike-id="" style="flex-shrink:0;display:inline-flex;align-items:center;height:32px;background:var(--blue-dark);color:var(--white);border:1px solid var(--blue-dark);border-radius:16px;padding:0 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap">Skip</button>
-            ${bikes.map((b) => `<button class="bike-chip" data-bike-id="${b.id}" style="flex-shrink:0;display:inline-flex;align-items:center;height:32px;background:var(--white);border:1px solid var(--border);border-radius:16px;padding:0 14px;font-size:13px;font-weight:600;cursor:pointer;color:var(--gray);font-family:inherit;white-space:nowrap">${b.name}${b.brand ? ' · ' + b.brand : ''}</button>`).join('')}
+            ${bikes.map((b) => `<button class="bike-chip" data-bike-id="${b.id}" style="flex-shrink:0;display:inline-flex;align-items:center;height:32px;background:var(--white);border:1px solid var(--border);border-radius:16px;padding:0 14px;font-size:13px;font-weight:600;cursor:pointer;color:var(--gray);font-family:inherit;white-space:nowrap">${escapeHtml(b.name)}${b.brand ? ' · ' + escapeHtml(b.brand) : ''}</button>`).join('')}
           </div>`;
         wrap.querySelectorAll('.bike-chip').forEach((chip) => {
           chip.addEventListener('click', () => {
@@ -1079,7 +1396,8 @@ async function renderBookService() {
       const card = svc && screen.querySelector(`[data-service-id="${svc.id}"]`);
       // A real click rather than setting the state by hand, so preselection
       // inherits everything a click already does: the Emergency Service
-      // interception, the add_to_cart event and the jump to step 2. A name
+      // interception, the add_to_cart event and the questions unfolding under
+      // the card (a service that asks nothing jumps to step 2 instead). A name
       // that matches nothing just leaves the list open on step 1.
       if (card) card.click();
     }
@@ -1155,7 +1473,8 @@ async function renderBookService() {
         const ds = `${_calYear}-${String(_calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const dt = new Date(_calYear, _calMonth, d);
         const beforeWeReopen = _closedUntil ? ds < _closedUntil : false;
-        const disabled = dt < today || dt > maxDate || beforeWeReopen;
+        // Closed on Sundays (Diego, 12-nov-2026); api/auth.js isClosedDay refuses them too.
+        const disabled = dt < today || dt > maxDate || beforeWeReopen || dt.getDay() === 0;
         const isSel = ds === window.appState.date;
         const isToday = dt.getTime() === today.getTime();
         cells += `<button type="button" class="cal-day${isSel ? ' cal-sel' : ''}${isToday ? ' cal-today' : ''}${disabled ? ' cal-dis' : ''}" ${disabled ? 'disabled' : ''} data-date="${ds}">${d}</button>`;
@@ -1302,7 +1621,7 @@ async function renderBookService() {
           <div style="font-size:13px;color:var(--color-text);line-height:1.5;margin-bottom:12px">It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally.</div>
           <a id="s3-coverage-wa" href="https://wa.me/61433963250" target="_blank" rel="noopener" style="display:block;text-align:center;background:var(--wa);color:var(--white);padding:12px;border-radius:10px;font-size:13px;font-weight:700;text-decoration:none;min-height:44px;box-sizing:border-box">💬 Ask on WhatsApp</a>
         </div>
-        <div style="font-size:13px;color:var(--gray);padding:0 4px;line-height:1.6">The visit & diagnosis fee (from $25, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.</div>
+        <div style="font-size:13px;color:var(--gray);padding:0 4px;line-height:1.6">The visit & diagnosis fee (from $35, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.</div>
       </div>
       <div class="sticky-bottom">
         <button class="btn btn--primary btn--full" id="s3-continue">Continue to Summary</button>
@@ -1559,16 +1878,22 @@ const SERVICE_INCLUSIONS = {
 };
 function getServiceInclusions(name) {
   const n = (name || '').toLowerCase();
+  // Before 'major': "Wheel Truing — Major" is a $47 wheel job, and used to be
+  // shown a full service's list ("Everything in Standard Service").
+  if (n.includes('wheel')) return SERVICE_INCLUSIONS['wheel'];
   if (n.includes('ultimate') || n.includes('overhaul')) return SERVICE_INCLUSIONS['ultimate'];
   if (n.includes('major')) return SERVICE_INCLUSIONS['major'];
   if (n.includes('standard')) return SERVICE_INCLUSIONS['standard'];
   if (n.includes('tune')) return SERVICE_INCLUSIONS['tune'];
   if (n.includes('safety')) return SERVICE_INCLUSIONS['safety'];
-  if (n.includes('flat') || n.includes('tyre')) return SERVICE_INCLUSIONS['flat'];
-  if (n.includes('gear')) return SERVICE_INCLUSIONS['gear'];
-  if (n.includes('brake') || n.includes('bleed')) return SERVICE_INCLUSIONS['brake'];
+  // Since the 7-nov-2026 catalog split, a word in the name is not enough: the
+  // brake list says "Pad replacement", which a brake hose or lever job does
+  // not include, and the gear list's cable tension is not an electronic one.
+  // Each list now answers only the services it describes; any other gets none.
+  if (n.includes('inner tube')) return SERVICE_INCLUSIONS['flat'];
+  if (n.includes('gear') && !n.includes('electronic')) return SERVICE_INCLUSIONS['gear'];
+  if (n.includes('brake pad')) return SERVICE_INCLUSIONS['brake'];
   if (n.includes('chain')) return SERVICE_INCLUSIONS['chain'];
-  if (n.includes('wheel') || n.includes('true')) return SERVICE_INCLUSIONS['wheel'];
   return null;
 }
 
@@ -1652,6 +1977,17 @@ async function renderServiceSummary() {
 
   const inclusions = getServiceInclusions(service.name);
   const dur = formatServiceDuration(service);
+  // When the mechanic should be done: the start plus the service's longest
+  // duration (Diego, 26-oct-2026) - so the client knows how long to be home.
+  const startMin = timeToMinutes(time);
+  const endMin =
+    startMin !== null && Number(service.duration_max) > 0
+      ? startMin + Number(service.duration_max)
+      : null;
+  const finishAt =
+    endMin === null
+      ? ''
+      : toDisplayTime(`${Math.floor(endMin / 60)}:${String(endMin % 60).padStart(2, '0')}`);
 
   screen.innerHTML = `
     ${createHeader('Your Quote', true, '#book-service')}
@@ -1669,6 +2005,7 @@ async function renderServiceSummary() {
         <div style="padding:2px 0">
           ${createSummaryRow('Date', formatDate(date))}
           ${createSummaryRow('Time', time || '-')}
+          ${finishAt ? createSummaryRow(translateValue('Estimated finish'), finishAt) : ''}
           ${createSummaryRow('Location', location || 'Home')}
         </div>
       </div>
@@ -1692,7 +2029,7 @@ async function renderServiceSummary() {
           : ''
       }
 
-      ${surcharged ? `<div style="background:var(--amber-lt);border:1px solid var(--amber-lt);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--amber-ink);margin-bottom:14px;display:flex;justify-content:space-between;gap:8px"><span>Sunday &amp; public holiday rate</span><span style="font-weight:700;white-space:nowrap">+20%</span></div>` : ''}
+      ${surcharged ? `<div style="background:var(--amber-lt);border:1px solid var(--amber-lt);border-radius:10px;padding:10px 14px;font-size:13px;color:var(--amber-ink);margin-bottom:14px;display:flex;justify-content:space-between;gap:8px"><span>Public holiday rate</span><span style="font-weight:700;white-space:nowrap">+20%</span></div>` : ''}
 
       <!-- Pay online now: this is the ONLY amount Stripe actually charges on
            this screen, so it is the only number that gets to look like a
@@ -1758,6 +2095,9 @@ async function renderServiceSummary() {
           <strong>Then, at your door:</strong> ${translateValue(
             "once your bike is diagnosed, the mechanic goes ahead with the repair - $DOORAMOUNT, paid at your door when it's done."
           ).replace('DOORAMOUNT', `<span id="q-door-amount">${serviceTotal.toFixed(2)}</span>`)}
+          <div style="margin-top:6px;font-size:12px">${translateValue(
+            'Parts are extra if your bike needs any - you approve each one first.'
+          )} <button type="button" data-action="parts-prices" style="background:none;border:none;padding:12px 4px;margin:-12px -4px;font:inherit;font-weight:700;color:inherit;text-decoration:underline;cursor:pointer">${translateValue('See parts prices')}</button></div>
           <div id="q-discount-row" style="display:none;justify-content:space-between;margin-top:6px;padding-top:6px;border-top:1px solid var(--red-edge);font-size:12px">
             <span>Promo discount</span><span id="q-discount-amt" style="font-weight:700"></span>
           </div>
@@ -2503,6 +2843,13 @@ async function renderPayment() {
         address: location || 'Home',
         bike_id: window.appState.bikeId || null,
         preferred_mechanic_id: window.appState.preferredMechanicId || null,
+        // Optional answers from step 1. Re-filtered here against the service
+        // that is actually being booked; the server clamps them again.
+        triage: askedAnswers(service, window.appState.triage),
+        // The photo of the bike, as base64, in this same body - there is no
+        // separate upload. The server writes it into the booking's own folder
+        // and drops it on any failure; see "The triage photo" in api/auth.js.
+        triage_photo: window.appState.triagePhoto || null,
         payment_intent_id: realPI,
         // The row this booking already has. The server updates it instead of
         // inserting, so the slot is never released between the hold and the
@@ -2525,6 +2872,13 @@ async function renderPayment() {
     // It exists in the database now - the draft has done its job.
     clearBookingDraft();
     window.__bookingDraftStep = null;
+    // The answers were about THIS booking. appState outlives it (the service
+    // stays picked for "book again"), so without this the next booking would
+    // carry them.
+    window.appState.triage = {};
+    // Same for the photo, and worse: it would hang a 400 KB body off a booking
+    // nobody attached it to.
+    window.appState.triagePhoto = null;
     // The charge has a booking attached, so it must stop standing in for the
     // next one. Released here and not on leaving the screen: while the booking
     // does not exist yet, this is the only record that the client already paid.
@@ -2614,6 +2968,24 @@ async function renderPayment() {
           bookingId: _bId,
           type: 'confirmation',
           lang: getLang(),
+        }),
+      }),
+      // Diego's own email of the booking. The template has a fixed recipient
+      // (contact@), so the server ignores any `to` for it.
+      fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'booking_confirmation',
+          clientName: _clientName,
+          phone: window.appState.guestPhone || '',
+          clientEmail: _clientEmail,
+          service: service.name,
+          date,
+          time,
+          address: location || 'Home',
+          price: _total,
+          bookingId: _bId,
         }),
       }),
     ]).then((results) =>
@@ -3074,6 +3446,7 @@ async function renderTracking() {
     <div style="flex-shrink:0;display:flex;align-items:center;gap:8px;padding:9px 16px;background:var(--white);border-bottom:1px solid var(--border-lt)">
       <div id="status-dot" style="width:8px;height:8px;border-radius:50%;background:var(--blue-dark);flex-shrink:0;transition:background 0.3s"></div>
       <span id="status-text" style="font-size:13px;font-weight:600;color:var(--navy)">Loading booking...</span>
+      <span id="status-finish" style="margin-left:auto;font-size:13px;font-weight:700;color:var(--navy);white-space:nowrap"></span>
     </div>
 
     <!-- The map and the panel below it each take HALF the space under the
@@ -3319,6 +3692,26 @@ async function renderTracking() {
   }
 
   // ── Status updater ────────────────────────────────────────────────────────
+  // Once the mechanic is there: when the job should be done (Diego,
+  // 26-oct-2026), worked out by public-track from when he started plus the
+  // service's longest duration. Blank before he arrives and once it is done.
+  function applyFinish(b) {
+    const el = screen.querySelector('#status-finish');
+    if (!el) return;
+    const iso = b?.estimated_finish_at;
+    const hhmm = iso
+      ? new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Australia/Sydney',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        }).format(new Date(iso))
+      : '';
+    el.textContent = hhmm
+      ? translateValue('Done around FINISH').replace('FINISH', toDisplayTime(hhmm))
+      : '';
+  }
+
   function applyStatus(status) {
     const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.confirmed;
     const dot = screen.querySelector('#status-dot');
@@ -3390,6 +3783,7 @@ async function renderTracking() {
 
   if (booking) {
     applyStatus(booking.status || 'confirmed');
+    applyFinish(booking);
 
     const lat = Number(booking.address_lat);
     const lng = Number(booking.address_lng);
@@ -3584,6 +3978,7 @@ async function renderTracking() {
       applyStatus(updated.status);
       lastStatus = updated.status;
     }
+    applyFinish(updated);
     // Subscribe to realtime once mechanic_id becomes known
     const newMechId = updated.mechanic_location?.mechanic_id;
     if (newMechId && newMechId !== lastMechId) {
@@ -3678,6 +4073,10 @@ function wireRateMechanicButtons(root) {
 
 function openMechanicProfile(p, booking, screen) {
   screen.querySelector('#mechanic-profile-panel')?.remove();
+  // In the client's language: Admin translates the bio on save (bio_es /
+  // bio_zh), and until it has, the English one.
+  const lang = getLang();
+  const bio = (lang === 'es' && p.bio_es) || (lang === 'zh' && p.bio_zh) || p.bio || '';
 
   const initials = p.name
     .split(' ')
@@ -3711,14 +4110,12 @@ function openMechanicProfile(p, booking, screen) {
       <span style="font-size:15px;font-weight:700;color:var(--navy)">Mechanic profile</span>
     </div>
     <div style="flex:1;overflow-y:auto">
-      <div style="height:84px;width:100%;overflow:hidden;background:var(--blue-lt)">
-        <img src="images/mechanic-working.webp" alt="" style="width:100%;height:100%;object-fit:cover;display:block">
-      </div>
+      <div style="height:84px;width:100%;background:var(--blue-lt)"></div>
       <div style="display:flex;justify-content:center;margin-top:-44px">${avatarHTML}</div>
       <div style="text-align:center;padding:10px 20px 0">
         <div style="font-size:18px;font-weight:700;color:var(--navy)">${escapeHtml(p.name)}</div>
         <div style="font-size:13px;color:var(--gray);margin-top:2px">Dr. Bike Mobile Mechanic</div>
-        ${p.bio ? `<div style="font-size:13px;color:var(--gray);margin-top:10px;line-height:1.5">${escapeHtml(p.bio)}</div>` : ''}
+        ${bio ? `<div style="font-size:13px;color:var(--gray);margin-top:10px;line-height:1.5">${escapeHtml(bio)}</div>` : ''}
       </div>
       ${statParts.length ? `<div style="display:flex;justify-content:center;gap:32px;padding:16px 20px">${statParts.join('')}</div>` : ''}
       <div style="display:flex;gap:8px;padding:16px 20px">
@@ -4148,9 +4545,13 @@ async function renderReview() {
     errEl.hidden = true;
     try {
       let photoBase64 = null;
+      let photoThumbBase64 = null;
       if (reviewPhotoFile) {
         btn.textContent = 'Uploading photo...';
         photoBase64 = await compressImageToBase64(reviewPhotoFile);
+        // A 400px copy for the Admin > Photos tile (api/_job-photos.js
+        // thumbPathOf). Optional: without it the tile loads the full photo.
+        photoThumbBase64 = await compressImageToBase64(reviewPhotoFile, 400, 0.8).catch(() => null);
       }
       await submitReview(
         bookingId || 'demo',
@@ -4158,7 +4559,8 @@ async function renderReview() {
         textarea.value.trim(),
         photoBase64,
         window._pendingReviewToken || '',
-        !!photoBase64 && screen.querySelector('#review-photo-web-ok').checked
+        !!photoBase64 && screen.querySelector('#review-photo-web-ok').checked,
+        photoThumbBase64
       );
     } catch (e) {
       errEl.textContent = translateValue(e.message || 'Could not submit review. Please try again.');
@@ -4189,17 +4591,28 @@ async function renderReview() {
         },
       });
 
-    // 2.3: If 5-star review, show social share nudge before navigating home
-    if (currentRating === 5) {
-      screen.innerHTML = `
+    // Every client who rates gets the Google ask, whatever the stars. Until
+    // 3-nov-2026 only a 5 did, and Google's review policy forbids exactly that
+    // ("selectively solicit positive reviews") - a profile caught at it can
+    // lose its reviews. The landing's review modal already asked everyone.
+    // A low rating also gets the way to the 14-day guarantee: that client may
+    // still have a bike to fix.
+    const low = currentRating <= 3;
+    screen.innerHTML = `
         <div style="padding:48px 24px;text-align:center">
-          <div style="font-size:48px;margin-bottom:16px">&#11088;&#11088;&#11088;&#11088;&#11088;</div>
-          <h2 style="font-size:24px;font-weight:800;color:var(--color-text);margin-bottom:8px">Thanks for the 5 stars!</h2>
+          ${low ? '' : `<div style="font-size:48px;margin-bottom:16px">${'&#11088;'.repeat(currentRating)}</div>`}
+          <h2 style="font-size:24px;font-weight:800;color:var(--color-text);margin-bottom:8px">${currentRating === 5 ? 'Thanks for the 5 stars!' : low ? 'Thanks for telling us' : 'Thanks for your feedback!'}</h2>
+          ${
+            low
+              ? `<p style="font-size:15px;color:var(--color-text-secondary);line-height:1.6;margin-bottom:16px">We're sorry it wasn't a great experience. If something we fixed isn't right, it's covered by our 14-day guarantee.</p>
+          <a href="/claims.html" style="display:flex;align-items:center;justify-content:center;min-height:48px;max-width:280px;margin:0 auto 28px;border:1.5px solid var(--border);border-radius:10px;text-decoration:none;font-weight:600;font-size:15px;color:var(--navy)">Report a problem</a>`
+              : ''
+          }
           <p style="font-size:15px;color:var(--color-text-secondary);line-height:1.6;margin-bottom:28px">
             Would you mind leaving a quick Google review? It helps other Sydney cyclists find us.
           </p>
           <div style="display:flex;flex-direction:column;gap:12px;max-width:280px;margin:0 auto">
-            <a id="google-review-link" href="https://g.page/r/CbDo2zM02zFaEBM/review" target="_blank" rel="noopener"
+            <a id="google-review-link" href="https://www.google.com.au/maps/place/Dr.+Bike+Sydney/@-33.8472348,150.602314,80533m/data=!3m1!1e3!4m8!3m7!1s0x6762fdefebf19285:0x52872725f8bdca88!8m2!3d-33.8482439!4d150.9319747!9m1!1b1!16s%2Fg%2F11nq1s1k4b" target="_blank" rel="noopener"
               style="display:flex;align-items:center;justify-content:center;gap:10px;background:var(--white);border:2px solid var(--border);border-radius:10px;padding:14px 20px;text-decoration:none;font-weight:600;font-size:15px;color:var(--gray)">
               <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
               Leave a Google Review
@@ -4215,20 +4628,26 @@ async function renderReview() {
           </div>
         </div>
       `;
-      screen.querySelector('#google-review-link').addEventListener('click', () => {
-        if (window.gtag) gtag('event', 'review_click', { platform: 'google' });
-      });
-      screen.querySelector('#fb-share-link').addEventListener('click', () => {
-        if (window.gtag) gtag('event', 'review_click', { platform: 'facebook' });
-      });
-      screen
-        .querySelector('#review-skip-home-btn')
-        .addEventListener('click', () => router.navigate('home'));
-      thankYou('Would you share it on Google too? It helps other Sydney cyclists find us.');
-      return; // don't navigate home yet
+    screen.querySelector('#google-review-link').addEventListener('click', () => {
+      if (window.gtag) gtag('event', 'review_click', { platform: 'google' });
+    });
+    screen.querySelector('#fb-share-link').addEventListener('click', () => {
+      if (window.gtag) gtag('event', 'review_click', { platform: 'facebook' });
+    });
+    screen
+      .querySelector('#review-skip-home-btn')
+      .addEventListener('click', () => router.navigate('home'));
+    // No celebration over a low rating. The reviews grid still needs the
+    // refresh thankYou() would have done on close.
+    if (low) {
+      try {
+        window.drbikeReloadReviews?.();
+      } catch (e) {
+        console.warn('[review] could not refresh the reviews list:', e.message);
+      }
+      return;
     }
-    router.navigate('home');
-    thankYou('Your review is now on our page. Thank you for taking the time.');
+    thankYou('Would you share it on Google too? It helps other Sydney cyclists find us.');
   });
 
   screen.querySelector('#skip-btn').addEventListener('click', () => router.navigate('home'));
@@ -4396,7 +4815,7 @@ async function renderLogin() {
         const resp = await fetch('/api/auth', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role: 'request-password-reset', email }),
+          body: JSON.stringify({ role: 'request-password-reset', email, lang: getLang() }),
         });
         if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).error);
         renderResetSent(email);
@@ -4488,7 +4907,7 @@ function renderResetSent(email) {
       const resp = await fetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: 'request-password-reset', email }),
+        body: JSON.stringify({ role: 'request-password-reset', email, lang: getLang() }),
       });
       if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).error);
       resendBtn.textContent = 'Link sent';
@@ -4742,7 +5161,7 @@ async function renderMyBookings() {
         overlay.innerHTML = `
           <div id="detail-panel" style="background:var(--white);border-radius:20px 20px 0 0;padding:24px;width:100%;max-width:480px;max-height:85vh;overflow-y:auto;box-shadow:var(--elevation-2)">
             <div style="width:36px;height:4px;background:var(--border);border-radius:4px;margin:0 auto 20px"></div>
-            <div style="font-size:18px;font-weight:800;color:var(--navy);margin-bottom:4px">${booking.service_name || 'Service'}</div>
+            <div style="font-size:18px;font-weight:800;color:var(--navy);margin-bottom:4px">${escapeHtml(booking.service_name || 'Service')}</div>
             <div style="display:inline-block;font-size:11px;font-weight:600;color:${sc};background:${sc}1A;padding:3px 10px;border-radius:20px;margin-bottom:20px">${sl}</div>
             <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:24px;background:var(--surface);border-radius:12px;padding:16px;border:1px solid var(--border)">
               <div style="display:flex;justify-content:space-between;font-size:15px"><span style="color:var(--gray)">Date</span><span style="font-weight:600;color:var(--navy)">${booking.scheduled_date || '--'}</span></div>
@@ -4750,7 +5169,7 @@ async function renderMyBookings() {
               <div style="display:flex;justify-content:space-between;align-items:flex-start;font-size:15px"><span style="color:var(--gray)">Address</span><span style="font-weight:600;color:var(--navy);text-align:right;max-width:60%">${escapeHtml(booking.address || '--')}</span></div>
               <div style="display:flex;justify-content:space-between;font-size:15px"><span style="color:var(--gray)">Visit & diagnosis</span><span style="font-weight:600;color:var(--navy)">$${booking.callout_fee ?? 20}</span></div>
             </div>
-            ${booking.status === 'cancelled' && booking.cancellation_reason ? `<div style="background:var(--red-lt);border:1px solid var(--red-edge);border-radius:12px;padding:14px 16px;margin-bottom:16px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--red-text);margin-bottom:4px">Cancellation reason</div><div style="font-size:15px;color:#7F1D1D">${booking.cancellation_reason}</div></div>` : ''}
+            ${booking.status === 'cancelled' && booking.cancellation_reason ? `<div style="background:var(--red-lt);border:1px solid var(--red-edge);border-radius:12px;padding:14px 16px;margin-bottom:16px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--red-text);margin-bottom:4px">Cancellation reason</div><div style="font-size:15px;color:#7F1D1D">${escapeHtml(booking.cancellation_reason)}</div></div>` : ''}
             ${
               booking.status === 'completed' &&
               (booking.photo_before_url || booking.photo_after_url)
@@ -4859,7 +5278,7 @@ async function renderMyBookings() {
             btn.disabled = false;
             return;
           }
-          window.appState.service = match;
+          applyServiceChange(window.appState, match);
           window.appState.location = booking.address || 'Home';
           window.appState.bikeId = null;
           window.appState.date = null;
@@ -4959,8 +5378,9 @@ async function renderMyBookings() {
               timeSel.disabled = true;
               timeSel.innerHTML = '<option>Loading available times...</option>';
               try {
-                const slots = await getAvailableSlots(date);
+                const slots = await getAvailableSlots(date, null, booking.service_name);
                 const anyAvailable = slots.some((s) => s.available);
+                const lastStart = slots.find((s) => s.reason === 'long-service')?.until || '';
                 // The option VALUE is the 24h time the endpoint validates
                 // (`client-reschedule` rejects anything but HH:MM); the label
                 // stays the 12-hour slot name the client already sees in the
@@ -4970,10 +5390,23 @@ async function renderMyBookings() {
                   .map((s) => {
                     const value = toDbTime(s.time);
                     const isCurrent = sameTime(s.time, booking.scheduled_time);
-                    return `<option value="${escapeHtml(value || '')}" ${!s.available ? 'disabled' : ''} ${isCurrent && s.available ? 'selected' : ''}>${escapeHtml(toDisplayTime(s.time) || s.time)}${!s.available ? translateValue(' - unavailable') : ''}</option>`;
+                    const why =
+                      s.reason === 'long-service'
+                        ? translateValue(' - latest start LASTSTART').replace(
+                            'LASTSTART',
+                            lastStart
+                          )
+                        : translateValue(' - unavailable');
+                    return `<option value="${escapeHtml(value || '')}" ${!s.available ? 'disabled' : ''} ${isCurrent && s.available ? 'selected' : ''}>${escapeHtml(toDisplayTime(s.time) || s.time)}${!s.available ? why : ''}</option>`;
                   })
                   .join('');
                 timeSel.disabled = !anyAvailable;
+                if (lastStart && anyAvailable) {
+                  errEl.textContent = translateValue(
+                    'The latest start for this service is LASTSTART, due to the complexity of the job.'
+                  ).replace('LASTSTART', lastStart);
+                  errEl.style.display = 'block';
+                }
                 if (!anyAvailable) {
                   errEl.textContent = 'No times available that day - try another date.';
                   errEl.style.display = 'block';
@@ -5031,8 +5464,15 @@ async function renderMyBookings() {
                 btn.disabled = false;
                 return;
               }
-              booking.scheduled_date = newDate;
-              booking.scheduled_time = newTime;
+              // The server's copy, not just the new time: a client's move goes
+              // back to 'pending' until Diego confirms it, and the visit fee is
+              // re-priced for the new day.
+              const d = await resp.json().catch(() => ({}));
+              Object.assign(
+                booking,
+                { scheduled_date: newDate, scheduled_time: newTime },
+                d.booking
+              );
               overlay.remove();
               renderList(tab);
               showToast('Booking rescheduled!');
@@ -6283,6 +6723,43 @@ async function openBirthdayModal(first, accessToken, year) {
   });
 }
 
+// La tienda le pide el catalogo a /api/shop con el token de la sesion. Se
+// toma en el momento, no al arrancar: una sesion que se renueva cambia el
+// token, y uno guardado en una variable envejece.
+configureShop({
+  getToken: async () => {
+    const { data } = await sb.auth.getSession();
+    return data?.session?.access_token || null;
+  },
+});
+
+// La franja del inicio y el acceso a la tienda aparecen solo para quien tiene
+// permiso. Que canSeeShop() diga que si no abre nada: el que decide es el
+// servidor, y sin su catalogo la franja no se dibuja.
+// Se resuelve sola, no colgada de updateHomeNav(): esa funcion busca los
+// botones del menu del celular y hace return si no estan, que es justo lo que
+// pasa en landing.html. La franja de escritorio no aparecia por eso.
+async function initShopAccess() {
+  try {
+    const {
+      data: { user },
+    } = await sb.auth.getUser();
+    refreshShopAccess(user);
+  } catch (e) {
+    // Sin sesion o sin red: la tienda no se muestra y no se avisa nada. Nadie
+    // pidio ver una tienda que todavia no sabe si puede ver.
+    refreshShopAccess(null);
+  }
+}
+
+function refreshShopAccess(user) {
+  const allowed = canSeeShop(user);
+  document.querySelectorAll('[data-shop-tab]').forEach((el) => {
+    el.hidden = !allowed;
+  });
+  if (allowed) mountShopBand();
+}
+
 async function updateHomeNav() {
   const targets = [
     { label: 'home-nav-auth-label', btn: 'home-nav-auth-btn' },
@@ -6301,12 +6778,15 @@ async function updateHomeNav() {
     } = await sb.auth.getUser();
 
     if (!user) {
+      refreshShopAccess(null);
       targets.forEach(({ labelEl, btnEl }) => {
         if (labelEl) labelEl.textContent = 'Sign In';
         btnEl.href = '#login';
       });
       return;
     }
+
+    refreshShopAccess(user);
 
     const name = (user.user_metadata?.full_name || user.email || '').split('@')[0].split(' ')[0];
 
@@ -6426,6 +6906,10 @@ document.addEventListener('screenchange', ({ detail }) => {
     'my-bookings': renderMyBookings,
     profile: renderProfile,
     'my-bikes': renderMyBikes,
+    shop: renderShop,
+    'shop-product': renderShopProduct,
+    cart: renderCart,
+    'shop-checkout': renderShopCheckout,
   };
   const render = RENDERERS[detail.route];
   if (render) runScreenRender(detail.route, render);
@@ -6436,10 +6920,9 @@ document.addEventListener('screenchange', ({ detail }) => {
 });
 
 // ── AI Bike Diagnosis ────────────────────────────────────────────────────────
-async function runAIDiagnosis(screen) {
-  const input = screen.querySelector('#diag-photo');
-  if (!input || !input.files[0]) return;
-  const file = input.files[0];
+// `file`: a photo picked on the home instead of on this screen.
+async function runAIDiagnosis(screen, file = screen.querySelector('#diag-photo')?.files?.[0]) {
+  if (!file) return;
   const resultEl = screen.querySelector('#diag-result');
   resultEl.style.display = 'block';
   resultEl.innerHTML =
@@ -6479,17 +6962,20 @@ async function runAIDiagnosisText(screen) {
   }
 }
 
+// Every field of `data` is the AI's answer to text the client typed, so it is
+// escaped like any other user input: a description that talks the model into
+// answering with markup must not become markup on this screen.
 function showDiagResult(screen, data) {
   const resultEl = screen.querySelector('#diag-result');
   if (!resultEl) return;
-  const sev = data.severity || 'medium';
+  const sev = String(data.severity || 'medium');
   const sevColor = sev === 'high' ? '#CF2020' : sev === 'low' ? '#15803D' : '#B45309';
   const urgColor =
     data.urgency === 'Urgent' ? '#CF2020' : data.urgency === 'Book soon' ? '#B45309' : '#15803D';
   const bookLabel = data.recommended_service_name
     ? 'Book ' +
-      data.recommended_service_name +
-      (data.recommended_service_price ? ' - $' + data.recommended_service_price : '') +
+      escapeHtml(data.recommended_service_name) +
+      (data.recommended_service_price ? ' - $' + escapeHtml(data.recommended_service_price) : '') +
       ' →'
     : '';
   const bookHtml =
@@ -6499,12 +6985,12 @@ function showDiagResult(screen, data) {
   resultEl.innerHTML = `
     <div style="background:var(--color-bg);border-radius:8px;padding:12px;border:1px solid var(--color-border)">
       <div style="font-size:13px;font-weight:700;color:var(--color-text);margin-bottom:6px">&#129302; AI Recommendation</div>
-      <div style="font-size:13px;color:var(--color-text);margin-bottom:8px">${data.diagnosis || 'Bike issue detected'}</div>
+      <div style="font-size:13px;color:var(--color-text);margin-bottom:8px">${escapeHtml(data.diagnosis || 'Bike issue detected')}</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:11px;color:${sevColor};font-weight:600">${sev.charAt(0).toUpperCase() + sev.slice(1)} severity</span>
+        <span style="font-size:11px;color:${sevColor};font-weight:600">${escapeHtml(sev.charAt(0).toUpperCase() + sev.slice(1))} severity</span>
         <span style="color:var(--color-border)">&#183;</span>
-        <span style="font-size:11px;color:${urgColor};font-weight:600">${data.urgency || 'Book soon'}</span>
-        ${data.details ? `<span style="color:var(--color-border)">&#183;</span><span style="font-size:11px;color:var(--color-text-secondary)">${data.details}</span>` : ''}
+        <span style="font-size:11px;color:${urgColor};font-weight:600">${escapeHtml(data.urgency || 'Book soon')}</span>
+        ${data.details ? `<span style="color:var(--color-border)">&#183;</span><span style="font-size:11px;color:var(--color-text-secondary)">${escapeHtml(data.details)}</span>` : ''}
       </div>
       ${bookHtml}
     </div>`;
@@ -6514,20 +7000,18 @@ function showDiagResult(screen, data) {
       const card = screen.querySelector(
         `.service-card[data-service-id="${data.recommended_service_id}"]`
       );
-      if (card) {
-        card.click();
-        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
+      // The click does the scrolling: the card's handler brings the questions it
+      // unfolds to the top of the screen. A second scroll from here ('nearest')
+      // would win over it and leave them behind the Continue bar.
+      card?.click();
     });
   }
 }
 
 function autoSelectService(screen, serviceId) {
   const card = screen.querySelector(`.service-card[data-service-id="${serviceId}"]`);
-  if (card) {
-    card.click();
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
+  // The click does the scrolling (see showDiagResult above).
+  card?.click();
 }
 
 // Auto-apply pending referral code after login; prompt for a new password
@@ -6674,9 +7158,170 @@ router.init();
 // navigation link changing the hash and nothing happening, with no error
 // anyone would connect to the cause.
 window.drbikeOpenGiftCard = openGiftCardModal;
+// Every "See parts prices" link, on either surface and on screens the router
+// paints later (the booking summary): one delegated listener, no inline
+// handlers. terms.html cannot import this, so it links to /?view=parts-prices.
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-action="parts-prices"]')) return;
+  e.preventDefault();
+  openPartsPrices();
+});
+if (new URLSearchParams(window.location.search).get('view') === 'parts-prices') {
+  window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+  openPartsPrices();
+}
 document.dispatchEvent(new Event('routerinit'));
 renderSpaLangSwitcher();
 updateHomeNav();
+// Una tienda abierta desde landing.html llega como ?view=shop, porque el hash
+// no sobrevive ese salto. Se convierte en ruta antes de que el router mire la
+// URL, y se limpia la query para que recargar no vuelva a forzarla.
+(function shopViewToRoute() {
+  const view = new URLSearchParams(window.location.search).get('view');
+  if (!view || !/^(shop|shop-product|cart|shop-checkout)$/.test(view)) return;
+  const params = new URLSearchParams(window.location.search);
+  params.delete('view');
+  const rest = params.toString();
+  const hash = view + (rest ? '?' + rest : '');
+  window.history.replaceState(null, '', window.location.pathname + '#' + hash);
+})();
+
+// ── Recent work: the photos Diego marks "On website" in Admin > Photos ──
+// Admin publishes web-sized copies to the public `job-photos` bucket under
+// showcase/, plus showcase/_order.json with the order he picked
+// (api/_photo-gallery.js). Both index.html and landing.html carry the section
+// and load this module, so it lives here once. Every photo shown is Supabase
+// egress, the plan's tightest limit, so nothing is fetched until the visitor
+// is near this part of the page, each photo loads only when it is shown, and
+// the automatic advance runs once through the set while the carousel is on
+// screen and then rests. With nothing published the section never appears.
+function initRecentWork() {
+  const section = document.getElementById('recent-work');
+  const near = document.getElementById('reviews');
+  if (!section || !near || !('IntersectionObserver' in window)) return;
+  const BASE =
+    'https://tgpipbloisahufaywhqb.supabase.co/storage/v1/object/public/job-photos/showcase/';
+  const MAX = 12;
+  const ADVANCE_MS = 6000;
+  const NAME = /^(jobs|chat|reviews)_[0-9a-f-]{8,64}_[a-z0-9_]+\.[a-z0-9]+$/i;
+  const img = document.getElementById('rw-img');
+  const frame = section.querySelector('.rw-frame');
+  const prev = document.getElementById('rw-prev');
+  const next = document.getElementById('rw-next');
+  const dots = document.getElementById('rw-dots');
+  const count = document.getElementById('rw-count');
+  let names = [];
+  let at = 0;
+  let timer = null;
+  let advanced = 0;
+  let onScreen = false;
+  let held = false;
+  let autoplay = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  const show = (i) => {
+    at = (i + names.length) % names.length;
+    img.classList.add('rw-loading');
+    // The alt text lives in the page as a hidden span so the language switch
+    // translates it like any other text.
+    img.alt = document.getElementById('rw-alt')?.textContent || '';
+    img.src = BASE + encodeURIComponent(names[at]);
+    count.textContent = `${at + 1} / ${names.length}`;
+    [...dots.children].forEach((d, k) => d.classList.toggle('rw-dot-on', k === at));
+  };
+  const build = () => {
+    const many = names.length > 1;
+    prev.hidden = next.hidden = count.hidden = dots.hidden = !many;
+    dots.innerHTML = names.map((_, k) => `<span class="rw-dot" data-i="${k}"></span>`).join('');
+  };
+  const stop = () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
+  const tick = () => {
+    if (!onScreen || held || document.hidden) return;
+    show(at + 1);
+    advanced += 1;
+    if (advanced >= names.length - 1) stop();
+  };
+  // Any move by the visitor ends the automatic advance for good.
+  const go = (i) => {
+    autoplay = false;
+    stop();
+    show(i);
+  };
+
+  img.addEventListener('load', () => img.classList.remove('rw-loading'));
+  img.addEventListener('error', () => {
+    console.warn('[recent-work] photo did not load, skipping it:', names[at]);
+    names.splice(at, 1);
+    if (!names.length) {
+      stop();
+      section.hidden = true;
+      return;
+    }
+    build();
+    show(at);
+  });
+  prev.addEventListener('click', () => go(at - 1));
+  next.addEventListener('click', () => go(at + 1));
+  dots.addEventListener('click', (e) => {
+    const d = e.target.closest('.rw-dot');
+    if (d) go(Number(d.dataset.i));
+  });
+  section.addEventListener('keydown', (e) => {
+    if (names.length < 2) return;
+    if (e.key === 'ArrowLeft') go(at - 1);
+    else if (e.key === 'ArrowRight') go(at + 1);
+  });
+  frame.addEventListener('mouseenter', () => (held = true));
+  frame.addEventListener('mouseleave', () => (held = false));
+  section.addEventListener('focusin', () => (held = true));
+  section.addEventListener('focusout', () => (held = false));
+  let startX = null;
+  frame.addEventListener('pointerdown', (e) => (startX = e.clientX));
+  frame.addEventListener('pointercancel', () => (startX = null));
+  frame.addEventListener('pointerup', (e) => {
+    if (startX === null || names.length < 2) return;
+    const dx = e.clientX - startX;
+    startX = null;
+    if (Math.abs(dx) > 40) go(dx < 0 ? at + 1 : at - 1);
+  });
+
+  const load = () =>
+    fetch(BASE + '_order.json')
+      // No file yet means nothing has been published: the section just stays
+      // hidden. (Storage answers a missing object with 400, not 404.)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        names = (Array.isArray(d?.order) ? d.order : []).filter((n) => NAME.test(n)).slice(0, MAX);
+        if (!names.length) return;
+        build();
+        section.hidden = false;
+        show(0);
+        new IntersectionObserver(
+          (entries) => {
+            onScreen = entries[0].isIntersecting;
+            if (onScreen && autoplay && !timer && names.length > 1)
+              timer = setInterval(tick, ADVANCE_MS);
+          },
+          { threshold: 0.6 }
+        ).observe(frame);
+      })
+      .catch((e) => console.warn('[recent-work] could not read the photo list:', e.message));
+
+  const watch = new IntersectionObserver(
+    (entries) => {
+      if (!entries[0].isIntersecting) return;
+      watch.disconnect();
+      load();
+    },
+    { rootMargin: '800px 0px' }
+  );
+  watch.observe(near);
+}
+
+initRecentWork();
+initShopAccess();
 // landing.html loads this module too (for the shared booking wizard) AND its
 // own js/landing-inline.js, which wires this exact same button id to its own
 // desktop-styled fee-check modal. Without this guard both handlers fire on
@@ -6688,6 +7333,36 @@ updateHomeNav();
 if (!window.__landingOwnsFeeCheck) {
   document.getElementById('hero-fee-btn')?.addEventListener('click', openFeeCheckModal);
 }
+
+// index.html's "Do you come to my suburb?" box: the same check, already asked.
+document.getElementById('home-suburb-btn')?.addEventListener('click', () => {
+  openFeeCheckModal(document.getElementById('home-suburb-input').value);
+});
+document.getElementById('home-suburb-input')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('home-suburb-btn').click();
+});
+
+// index.html's "Not sure what your bike needs?" box asks nothing itself: Book a
+// Service runs the same diagnosis, where the answer's Book button can select
+// the service it names (renderStep1 picks the question up).
+function openHomeDiag(handoff) {
+  window.__pendingDiag = handoff;
+  router.navigate('book-service');
+}
+document.getElementById('home-ai-btn')?.addEventListener('click', () => {
+  const text = document.getElementById('home-ai-text').value.trim();
+  document.getElementById('home-ai-err').hidden = !!text;
+  if (text) openHomeDiag({ text });
+});
+document.getElementById('home-ai-text')?.addEventListener('input', () => {
+  document.getElementById('home-ai-err').hidden = true;
+});
+document.getElementById('home-ai-photo')?.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  // Cleared so picking the same photo again still fires a change.
+  e.target.value = '';
+  if (file) openHomeDiag({ file });
+});
 if (window._pendingReview) {
   setTimeout(() => router.navigate('review'), 200);
 }
@@ -6709,7 +7384,6 @@ if (window._pendingReview) {
 (async function loadReviewStats() {
   const ratingEl = document.getElementById('google-rating');
   const starsEl = document.getElementById('google-stars');
-  const countLink = document.getElementById('google-count-link');
   const ownEl = document.getElementById('own-stats');
   if (!ratingEl && !ownEl) return;
 
@@ -6741,9 +7415,28 @@ if (window._pendingReview) {
     show(starsEl, starsFor(g.rating));
     if (starsEl) starsEl.setAttribute('aria-label', `${g.rating} out of 5 stars`);
   }
-  // 0 no se muestra: "0 reviews on Google" no es prueba social, es lo contrario.
-  if (countLink && g.count) {
-    countLink.textContent = counted(g.count, '{n} review on Google', '{n} reviews on Google');
+  // #google-count-link used to get "{n} reviews on Google" here. Gone, like the
+  // count in the hero (Diego, 2026-11-20): "4 reviews on Google" read as weak.
+  // The link keeps its static "Reviews on Google".
+
+  // La misma prueba en la portada (#hero-proof, en las dos paginas). Pide el
+  // promedio Y la cantidad: un "5.0" sin cuantas resenas lo respaldan no prueba
+  // nada, y la linea arranca oculta hasta tener las dos.
+  const proof = document.getElementById('hero-proof');
+  if (proof && g.rating && g.count) {
+    proof.querySelector('.hero-proof__stars').textContent = starsFor(g.rating);
+    proof.querySelector('.hero-proof__rating').textContent = g.rating;
+    // No "4 reviews on Google" next to it any more (Diego, 2026-11-20): a
+    // small count read as weak, not as proof. The count still gates the line.
+    proof.hidden = false;
+  }
+  // index.html carries it as the first cell of the data bar under the hero
+  // buttons instead (#hero-rating). Same rule: both numbers, or nothing.
+  const heroRating = document.getElementById('hero-rating');
+  if (heroRating && g.rating && g.count) {
+    heroRating.querySelector('.hero-rating__value').textContent = g.rating;
+    // The label stays the static "Rating" - same reason as the landing above.
+    heroRating.hidden = false;
   }
 
   const o = stats?.own || {};
@@ -6754,6 +7447,47 @@ if (window._pendingReview) {
         counted(o.count, '{n} review from our clients', '{n} reviews from our clients')
     );
   }
+})();
+
+// La linea "Next available" debajo del boton de reservar (#hero-next, en las
+// dos paginas). El turno lo elige el servidor con las reglas del calendario
+// (handleNextAvailable en api/auth.js); aca solo se escribe. Oculta si falla
+// o si no hay nada libre en dos semanas - nunca un turno inventado.
+(async function loadNextAvailable() {
+  const el = document.getElementById('hero-next');
+  if (!el) return;
+  let next;
+  try {
+    const resp = await fetch('/api/auth?role=next-available');
+    if (!resp.ok) return;
+    next = await resp.json();
+  } catch {
+    return;
+  }
+  const mins = timeToMinutes(next?.time);
+  const [y, m, d] = String(next?.date || '')
+    .split('-')
+    .map(Number);
+  if (!y || !m || !d || mins === null) return;
+  const at = new Date(y, m - 1, d, Math.floor(mins / 60), mins % 60);
+  const time = at.toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' });
+  // "Today" is Sydney's today, wherever the visitor's clock is.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(
+    new Date()
+  );
+  const tomorrow = new Date(`${today}T12:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  let text;
+  if (next.date === today) text = translateValue('Next available: today at {time}');
+  else if (next.date === tomorrow.toISOString().slice(0, 10))
+    text = translateValue('Next available: tomorrow at {time}');
+  else
+    text = translateValue('Next available: {day} at {time}').replace(
+      '{day}',
+      at.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'short' })
+    );
+  el.querySelector('.hero-next__text').textContent = text.replace('{time}', time);
+  el.hidden = false;
 })();
 
 // Published for the non-module scripts on the page (js/live-prices.js needs

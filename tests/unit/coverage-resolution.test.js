@@ -21,7 +21,6 @@ import {
   TRAFFIC_FACTOR,
   toRealMinutes,
   FEE_BANDS,
-  matchNearNorth,
   matchFarPeninsula,
   PENINSULA_FAR_FEE,
   VALID_FEES,
@@ -29,25 +28,33 @@ import {
 } from '../../api/_coverage.js';
 
 describe('feeForMinutes - the ladder that reproduces the existing prices', () => {
-  it('Northern Beaches, minutes from the base, stays $25', () => {
-    expect(feeForMinutes(5)).toBe(25); // Dee Why
-    expect(feeForMinutes(12)).toBe(25); // Manly
-    expect(feeForMinutes(20)).toBe(25); // edge of the band
+  it('Northern Beaches, minutes from the base, stays $35', () => {
+    expect(feeForMinutes(5)).toBe(35); // Dee Why
+    expect(feeForMinutes(12)).toBe(35); // Manly
+    expect(feeForMinutes(20)).toBe(35); // edge of the band
   });
 
-  // feeForMinutes takes REAL minutes now. The middle band is gone: it was
-  // $35 up to 32 ROUTER minutes, and the CBD measures 25 router minutes, so
-  // the whole middle ring - CBD, North Sydney, Chatswood, Bondi Junction -
-  // was quietly being charged $35 where callout_zones said $45.
-  it('everything past 25 real minutes is $45, including the city', () => {
-    expect(feeForMinutes(26)).toBe(45);
+  // Three bands from 5-nov-2026, set by Diego: $35 up to 20 real minutes,
+  // $45 to 35, $60 to 45. Until then it was $35 to 25 and $60 to 45, so
+  // North Sydney, Chatswood and the CBD paid the same as Bondi.
+  it('20 to 35 real minutes is $45 - the Lower North Shore, Chatswood, the CBD', () => {
+    expect(feeForMinutes(21)).toBe(45);
     expect(feeForMinutes(32)).toBe(45); // Sydney CBD
-    expect(feeForMinutes(45)).toBe(45); // Coogee, right on the line
+    expect(feeForMinutes(35)).toBe(45); // edge of the band
   });
 
-  it('$35 is not a time band any more - only the peninsula charges it', () => {
-    expect(FEE_BANDS.map((b) => b.fee)).toEqual([25, 45]);
-    expect(feeForMinutes(30)).not.toBe(35);
+  it('35 to 45 real minutes is $60 - Surry Hills, the Inner West, Bondi', () => {
+    expect(feeForMinutes(36)).toBe(60);
+    expect(feeForMinutes(44)).toBe(60); // Bondi Beach
+    expect(feeForMinutes(45)).toBe(60); // Coogee, right on the line
+  });
+
+  it('the ladder is exactly the three bands Diego set', () => {
+    expect(FEE_BANDS).toEqual([
+      { maxMinutes: 20, fee: 35 },
+      { maxMinutes: 35, fee: 45 },
+      { maxMinutes: 45, fee: 60 },
+    ]);
   });
 
   it('past the perimeter there is no fee to quote', () => {
@@ -61,12 +68,12 @@ describe('driving time decides, because distance would misprice it', () => {
   // straight line, but one is motorway and the other is the Spit Bridge.
   // Pricing on kilometres would charge them the same.
   it('same km, different time, different fee', () => {
-    // 14 router minutes is ~18 real: inside the $25 band. 30 router minutes
+    // 14 router minutes is ~18 real: inside the $35 band. 30 router minutes
     // is ~38 real: the city band. Nearly identical distances, different trips.
     const near = resolveCoverage({ minutes: 14, km: 15 });
     const cbd = resolveCoverage({ minutes: 30, km: 14 });
-    expect(near.calloutFee).toBe(25);
-    expect(cbd.calloutFee).toBe(45);
+    expect(near.calloutFee).toBe(35);
+    expect(cbd.calloutFee).toBe(60);
   });
 
   it('inside the perimeter is covered', () => {
@@ -97,17 +104,17 @@ describe('routing unavailable: fall back to the priced zone', () => {
   it('a priced inner-city suburb is still covered at its own fee', () => {
     const r = resolveCoverage({
       minutes: null,
-      zone: { calloutFee: 45, zoneName: 'City & Inner Sydney' },
+      zone: { calloutFee: 60, zoneName: 'City & Inner Sydney' },
     });
     expect(r.covered).toBe('in');
-    expect(r.calloutFee).toBe(45);
+    expect(r.calloutFee).toBe(60);
     expect(r.basis).toBe('zone-fee');
   });
 
   it('a zone priced above the top band was always beyond the 45-minute line', () => {
     const r = resolveCoverage({
       minutes: null,
-      zone: { calloutFee: 65, zoneName: 'Western Sydney (lejos) / St George' },
+      zone: { calloutFee: 75, zoneName: 'Western Sydney (lejos) / St George' },
     });
     expect(r.covered).toBe('out');
     expect(needsQuote(r)).toBe(true);
@@ -123,7 +130,7 @@ describe('nothing resolved - the layer this whole module exists for', () => {
 
   // Diego's rule (2026-08-24): if we cannot work out what the trip costs, we
   // do not take the customer's money on a guess. An earlier draft charged the
-  // cheapest band, which risked billing $25 for a trip to Katoomba and then
+  // cheapest band, which risked billing $35 for a trip to Katoomba and then
   // having to refund it.
   it('quotes NO fee - nothing is charged when we do not know the trip', () => {
     expect(resolveCoverage({}).calloutFee).toBe(null);
@@ -143,7 +150,7 @@ describe('nothing resolved - the layer this whole module exists for', () => {
     expect(resolveCoverage({ minutes: 'soon' }).covered).toBe('unknown');
     expect(resolveCoverage({ zone: { calloutFee: 'free' } }).covered).toBe('unknown');
     expect(needsQuote(null)).toBe(false);
-    expect(VALID_FEES).toEqual([25, 35, 45]);
+    expect(VALID_FEES).toEqual([35, 45, 60]);
     expect(needsQuote(undefined)).toBe(false);
   });
 });
@@ -284,7 +291,7 @@ describe('address lookups are cached and made from one place', () => {
 // The rule Diego asked for on 25-aug-2026: the north splits in two. Up to 20
 // minutes is $25, and everything beyond that to the far tip is $35 - one road,
 // no bridge, no tolls, the suburbs the van already works in.
-describe('the far peninsula is $35 to the tip, not a rejection', () => {
+describe('the far peninsula is $45 to the tip, not a rejection', () => {
   const far = [
     ['Palm Beach', '1 Barrenjoey Rd, Palm Beach NSW 2108', 46],
     ['Whale Beach', 'Whale Beach NSW 2108', 33],
@@ -294,10 +301,10 @@ describe('the far peninsula is $35 to the tip, not a rejection', () => {
     ['Church Point', 'Church Point NSW 2105', 25],
   ];
 
-  it.each(far)('%s is covered at $35', (_name, address, minutes) => {
+  it.each(far)('%s is covered at $45', (_name, address, minutes) => {
     const r = resolveCoverage({ address, minutes, km: 25 });
     expect(r.covered).toBe('in');
-    expect(r.calloutFee).toBe(35);
+    expect(r.calloutFee).toBe(45);
     expect(needsQuote(r)).toBe(false);
   });
 
@@ -307,7 +314,7 @@ describe('the far peninsula is $35 to the tip, not a rejection', () => {
   it.each(far)('%s still resolves with no routing and no zone row', (_name, address) => {
     const r = resolveCoverage({ address, minutes: null, km: null, zone: null });
     expect(r.covered).toBe('in');
-    expect(r.calloutFee).toBe(35);
+    expect(r.calloutFee).toBe(45);
   });
 
   it('Palm Beach past the perimeter is covered anyway - it was the bug', () => {
@@ -316,17 +323,20 @@ describe('the far peninsula is $35 to the tip, not a rejection', () => {
     expect(r.covered).toBe('in');
   });
 
-  it('the near half of the north is still $25 - Mona Vale is inside 20 min', () => {
+  // Mona Vale (2103) is not the far peninsula: it pays by the clock, and at
+  // 22 real minutes that is the middle band since 5-nov-2026.
+  it('Mona Vale is not the peninsula - it pays by the clock', () => {
     const r = resolveCoverage({ address: '5 Bungan St, Mona Vale NSW 2103', minutes: 17, km: 11 });
-    expect(r.calloutFee).toBe(25);
+    expect(r.calloutFee).toBe(45);
+    expect(r.basis).toBe('driving-time');
   });
 
   // A street named after a suburb must not reprice the address. "12 Newport
-  // Rd, Dee Why" is a $25 trip to Dee Why; matching 'newport' anywhere in the
-  // string would have billed it $35.
+  // Rd, Dee Why" is a $35 trip to Dee Why; matching 'newport' anywhere in the
+  // string would have billed it $45.
   it('a street named after a peninsula suburb does not move the fee', () => {
     const r = resolveCoverage({ address: '12 Newport Rd, Dee Why NSW 2099', minutes: 8, km: 4 });
-    expect(r.calloutFee).toBe(25);
+    expect(r.calloutFee).toBe(35);
     expect(r.basis).toBe('driving-time');
   });
 
@@ -345,13 +355,12 @@ describe('the far peninsula is $35 to the tip, not a rejection', () => {
     expect(matchFarPeninsula('Dee Why NSW 2099')).toBeNull();
     expect(matchFarPeninsula('')).toBeNull();
     expect(matchFarPeninsula(null)).toBeNull();
-    expect(matchNearNorth('Sydney NSW 2000')).toBeNull();
     expect(resolveCoverage({ address: 'Sydney NSW 2000', minutes: 25, km: 18 }).calloutFee).toBe(
       45
     );
   });
 
-  it('$35 is a fee a booking is allowed to be charged', () => {
+  it('$45 is a fee a booking is allowed to be charged', () => {
     expect(VALID_FEES).toContain(PENINSULA_FAR_FEE);
   });
 });
@@ -371,7 +380,7 @@ describe('the far peninsula is $35 to the tip, not a rejection', () => {
 describe('real minutes, not free-flow minutes', () => {
   const router = (real) => real / TRAFFIC_FACTOR;
 
-  it('the CBD is $45 again - it was quietly dropped to $35', () => {
+  it('the CBD is 32 real minutes, the middle band', () => {
     // 25 router minutes, which is what OSRM actually returns for the CBD
     const r = resolveCoverage({ address: 'Sydney NSW 2000', minutes: 25, km: 18 });
     expect(r.calloutFee).toBe(45);
@@ -379,13 +388,18 @@ describe('real minutes, not free-flow minutes', () => {
   });
 
   it.each([
+    ['Mona Vale', 18],
+    ['Neutral Bay', 19],
     ['North Sydney', 21],
     ['Chatswood', 22],
     ['Lane Cove', 25],
     ['St Ives', 25],
-    ['Bondi Junction', 32],
-  ])('%s goes back to $45', (_name, routerMins) => {
+  ])('%s is $45', (_name, routerMins) => {
     expect(resolveCoverage({ minutes: routerMins, km: 20 }).calloutFee).toBe(45);
+  });
+
+  it('Bondi Junction is $60', () => {
+    expect(resolveCoverage({ minutes: 32, km: 24 }).calloutFee).toBe(60);
   });
 
   it.each([
@@ -393,20 +407,23 @@ describe('real minutes, not free-flow minutes', () => {
     ['Manly', 8],
     ['Frenchs Forest', 11],
     ['Mosman', 16],
-    ['Mona Vale', 18],
-    ['Neutral Bay', 19],
-  ])('%s stays $25', (_name, routerMins) => {
-    expect(resolveCoverage({ minutes: routerMins, km: 10 }).calloutFee).toBe(25);
+  ])('%s stays $35', (_name, routerMins) => {
+    expect(resolveCoverage({ minutes: routerMins, km: 10 }).calloutFee).toBe(35);
   });
 
   it('the perimeter is 45 REAL minutes, so it bites earlier than it used to', () => {
-    // Randwick: 36 router minutes. Under the old clock that was inside the
-    // 45-minute perimeter and cost $45. It is 46 real minutes.
-    const randwick = resolveCoverage({ address: 'Randwick NSW 2031', minutes: 36, km: 29 });
-    expect(randwick.covered).toBe('out');
-    expect(needsQuote(randwick)).toBe(true);
+    // 36 router minutes. Under the old clock that was inside the 45-minute
+    // perimeter and cost $45. It is 46 real minutes. (This was labelled
+    // Randwick, from a geocode of the council area; the suburb itself, with
+    // its postcode, is 32 router minutes - 41 real, $60.)
+    const atTheLine = resolveCoverage({ minutes: 36, km: 29 });
+    expect(atTheLine.covered).toBe('out');
+    expect(needsQuote(atTheLine)).toBe(true);
+    expect(resolveCoverage({ address: 'Randwick NSW 2031', minutes: 32, km: 24 }).calloutFee).toBe(
+      60
+    );
     // Coogee is one router minute further out but lands exactly on the line.
-    expect(resolveCoverage({ minutes: 35, km: 26 }).calloutFee).toBe(45);
+    expect(resolveCoverage({ minutes: 35, km: 26 }).calloutFee).toBe(60);
   });
 
   it('rejects a non-number instead of turning it into zero', () => {
@@ -421,31 +438,25 @@ describe('real minutes, not free-flow minutes', () => {
   });
 });
 
-// The other hand-drawn zone. Terrey Hills is 26 real minutes - one minute
-// past the $25 band - and without this it would cost the same as the CBD,
-// despite being the same council, the same road, no bridge and no toll.
-describe('the near half of the north corridor is $25', () => {
-  it.each([
-    ['12 Myoora Rd, Terrey Hills NSW 2084', 20],
-    ['Terrey Hills', null],
-    ['Duffys Forest NSW 2084', 24],
-    ['Ingleside, NSW', null],
-  ])('%s is $25', (address, minutes) => {
-    const r = resolveCoverage({ address, minutes, km: 17 });
-    expect(r.covered).toBe('in');
-    expect(r.calloutFee).toBe(25);
+// Terrey Hills, Duffys Forest, Cottage Point and Ingleside had their own flat
+// $35 zone until 5-nov-2026. Diego: "según minutos" - at 26 real minutes
+// Terrey Hills is the middle band like anywhere else.
+describe('Terrey Hills pays by the clock now', () => {
+  it('is $45 at its real 26 minutes', () => {
+    const r = resolveCoverage({
+      address: '12 Myoora Rd, Terrey Hills NSW 2084',
+      minutes: 20,
+      km: 17,
+    });
+    expect(r.minutes).toBe(26);
+    expect(r.calloutFee).toBe(45);
+    expect(r.basis).toBe('driving-time');
   });
 
-  it('does not reach past the corridor', () => {
-    expect(matchNearNorth('Sydney NSW 2000')).toBeNull();
-    expect(matchNearNorth('Hornsby NSW 2077')).toBeNull();
-    expect(matchNearNorth('Palm Beach NSW 2108')).toBeNull();
-    expect(matchNearNorth(null)).toBeNull();
-  });
-
-  // "5 Terrey St, Bondi" must not become a $25 trip to Terrey Hills.
-  it('a street name does not move the fee', () => {
-    expect(matchNearNorth('5 Terrey Hills Rd, Bondi NSW 2026')).toBeNull();
+  it('with no routing and no zone row it is a quote, not a guessed $35', () => {
+    const r = resolveCoverage({ address: 'Terrey Hills NSW 2084', minutes: null, km: null });
+    expect(r.covered).toBe('unknown');
+    expect(r.calloutFee).toBeNull();
   });
 });
 
@@ -456,7 +467,7 @@ describe('the near half of the north corridor is $25', () => {
 // perfectly good payment refused.
 describe('every fee the app can quote is a fee it can accept', () => {
   it('holds all three, including the peninsula', () => {
-    expect(VALID_FEES).toEqual([25, 35, 45]);
+    expect(VALID_FEES).toEqual([35, 45, 60]);
   });
 
   it.each([
