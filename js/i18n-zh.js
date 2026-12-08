@@ -336,11 +336,11 @@ export default {
   'Your Address': '您的地址',
   'Where should we come?': '我们应该前往哪里？',
   'Your mechanic will come to this address': '您的技工将前往此地址',
-  "Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.":
-    '当日上门服务覆盖距离我们 Northern Beaches 基地约 45 分钟车程内的所有地区：Northern Beaches、North Shore、CBD、Inner West 和 Eastern Suburbs。更远的地区，如 Hornsby、Western Sydney、Sutherland Shire 或 Blue Mountains，我们仍会前往，但需另行安排，非当日服务。预订时输入您的地址，我们会告知您属于哪一种。',
+  "Same-day visits cover most of Sydney - the CBD, Inner West, Eastern Suburbs, North Shore and Manly. Further out, like Hornsby, the upper Northern Beaches, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.":
+    '当日上门服务覆盖悉尼大部分地区：CBD、Inner West、Eastern Suburbs、North Shore 和 Manly。更远的地区，如 Hornsby、Northern Beaches 北部、Western Sydney、Sutherland Shire 或 Blue Mountains，我们仍会前往，但需另行安排，非当日服务。预订时输入您的地址，我们会告知您属于哪一种。',
   'Why is the visit & diagnosis fee different for my suburb?': '为什么不同区域的上门检查费不一样？',
-  "Because it pays for the trip, and what a trip really costs is time, not kilometres. From our Northern Beaches base the CBD and Avalon Beach are about the same distance away, but Avalon is one road up the peninsula while the CBD means the Spit Bridge and city traffic — so the CBD costs more. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.":
-    '因为它支付的是行程，而行程的真正成本是时间，不是公里数。从我们 Northern Beaches 的基地出发，CBD 和 Avalon Beach 的距离差不多，但去 Avalon 只需沿半岛一路直行，而去 CBD 要经过 Spit Bridge 和市区交通——所以 CBD 更贵一些。我们根据到您地址的实际驾驶时间计算费用，因此是精确的，而非统一定价。',
+  "Because it pays for the trip, and what a trip really costs is time, not kilometres. A bridge, a tunnel or city traffic can make a suburb that looks close the longer drive. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.":
+    '因为它支付的是行程，而行程的真正成本是时间，不是公里数。一座桥、一条隧道或市区交通，都可能让看起来很近的区域变成更长的车程。我们根据到您地址的实际驾驶时间计算费用，因此是精确的，而非统一定价。',
   'We quote that area case by case': '该地区我们逐例报价',
   'Continue - book at no cost': '继续 — 免费预订',
   "It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally.":
@@ -663,8 +663,8 @@ export default {
   'Who Comes to Your Home': '谁会上门为您服务',
   COVERAGE: '服务范围',
   'Areas We Cover': '我们的服务区域',
-  'Every visit starts from our Northern Beaches base. The visit & diagnosis fee comes from the real driving time to your address, not from the suburb name.':
-    '每次上门都从我们位于 Northern Beaches 的基地出发。上门检查费按到您地址的实际车程计算，而不是按区域名称。',
+  'The visit & diagnosis fee comes from the real driving time to your address, not from the suburb name.':
+    '上门检查费按到您地址的实际车程计算，而不是按区域名称。',
   'Northern Beaches': 'Northern Beaches',
   'Up to 20 minutes': '20 分钟车程内',
   'Manly, Balgowlah, Dee Why, Narrabeen and Frenchs Forest':
@@ -851,8 +851,8 @@ export default {
   'Check My Fee': '查询我的费用',
   'Checking your area...': '正在查询您的区域...',
   'Comparing against our Sydney zones': '正在与我们的悉尼分区进行比对',
-  "Calculated from the distance to our base on the Northern Beaches - the same fee you'll see when you book.":
-    '根据到我们北部海滩基地的距离计算——与您预订时看到的费用一致。',
+  "Calculated from the driving time to your address - the same fee you'll see when you book.":
+    '根据到您地址的车程计算——与您预订时看到的费用一致。',
   'Continue to Booking →': '继续预订 →',
   'Check another suburb': '查询其他区域',
   "We don't recognise that suburb yet": '我们暂时无法识别该区域',
@@ -1950,8 +1950,8 @@ export default {
   'Suggest a service': '推荐服务',
   'Nothing is booked until you choose.': '在您选择之前不会预订任何服务。',
   'Do you come to my suburb?': '你们会来我所在的区域吗？',
-  'Same-day within about 45 minutes of our Northern Beaches base: Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, by arrangement.':
-    '距我们北部海滩基地约 45 分钟车程内可当天上门：北部海滩、北岸、CBD、内西区和东区。更远的地方，如 Hornsby，需提前安排。',
+  'Same-day across most of Sydney. Further out, like Hornsby, by arrangement.':
+    '悉尼大部分地区可当天上门。更远的地方，如 Hornsby，需提前安排。',
   'Suburb or postcode': '区域或邮编',
   'e.g. Manly or 2095': '例如：Manly 或 2095',
   'Check fee': '查询费用',

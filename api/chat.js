@@ -1,7 +1,6 @@
 ﻿import { guard, sanitize, sanitizeObj, rateLimit } from './_security.js';
 import {
   FEE_BANDS,
-  PENINSULA_FAR_FEE,
   PERIMETER_MAX_MINUTES,
   feeForMinutes,
   OUT_OF_ZONE_RATE_PER_KM,
@@ -21,163 +20,204 @@ import { reviewStats, googleStats } from './_review-stats.js';
 // Nothing here is typed twice. Change a band in _coverage.js and this text
 // follows; tests/unit/chatbot-quotes-real-fees.test.js fails if it ever does
 // not.
-export function formatFeeBands(bands = FEE_BANDS, peninsulaFee = PENINSULA_FAR_FEE) {
-  const lines = bands.map((b, i) => {
-    const from = i === 0 ? 'Up to' : `${bands[i - 1].maxMinutes} to`;
-    return `- ${from} ${b.maxMinutes} minutes away: $${b.fee}`;
-  });
-  lines.push(
-    `- The northern end of the Northern Beaches (Newport, Bilgola, Avalon, Clareville, Whale Beach, Palm Beach, Bayview, Church Point): $${peninsulaFee} flat, however far up it is. One road, no bridge, no tolls - it is the corridor the mechanic already works in, so it is not priced like a trip across the city.`
-  );
-  return lines.join('\n');
+export function formatFeeBands(bands = FEE_BANDS) {
+  return bands
+    .map((b, i) => {
+      const from = i === 0 ? 'Up to' : `${bands[i - 1].maxMinutes} to`;
+      return `- ${from} ${b.maxMinutes} minutes away: $${b.fee}`;
+    })
+    .join('\n');
 }
 
 // ── Real fees for the suburbs people ask about ────────────────────────────
 // Asked "how much to Bondi?" on 5-nov-2026, the bot said $35 and $154 in
 // total. It knew the bands but not how far Bondi is, so it guessed from
-// "Eastern Suburbs". Bondi Beach is 44 minutes: $60.
+// "Eastern Suburbs". Bondi Beach was 44 minutes from the old base: $60.
 //
 // These are real minutes for "<suburb> NSW <postcode>" - what a customer's
 // address looks like - with the geocoder, router and traffic factor
 // check-coverage uses, so they are the number a booking is charged by.
-// Measured on 8-nov-2026 and spot-checked against production, which agreed to
-// the minute. The first list (5-nov) had no postcode, and for some suburbs
+// Measured on 8-nov-2026 from Curl Curl and spot-checked against production,
+// which agreed to the minute; measured again on 7-dec-2026 from Bondi
+// Junction, when the base moved there (see BASE in _coverage.js). The first
+// list (5-nov) had no postcode, and for some suburbs
 // the geocoder then picks the council area instead of the suburb: "Randwick
 // NSW" is Randwick City Council, 29 km by road and 46 minutes, so the bot
 // called Randwick outside the same-day area while a Randwick address booked at
 // $60 (24 km, 41 minutes). Roseville, Edgecliff, Waitara and Meadowbank also
-// changed band with the postcode. The far peninsula is left out: it has its own flat fee in
-// formatFeeBands(). So is the base suburb, which is where Diego lives.
+// changed band with the postcode. The base suburb is left out: it is where
+// Diego lives, and a "1 min" line would tell the model where the base is.
 // Only the minutes are stored: the fee comes from feeForMinutes(), so moving
 // a band in _coverage.js moves this text with it.
 export const MEASURED_MINUTES = [
-  ['Freshwater', 3],
-  ['Brookvale', 6],
-  ['Queenscliff', 6],
-  ['Dee Why', 8],
-  ['Narraweena', 8],
-  ['Beacon Hill', 9],
-  ['Fairlight', 10],
-  ['Manly', 10],
-  ['Cromer', 10],
-  ['Collaroy', 13],
-  ['Balgowlah', 14],
-  ['Allambie Heights', 14],
-  ['Frenchs Forest', 14],
-  ['Clontarf', 15],
-  ['Seaforth', 15],
-  ['Forestville', 17],
-  ['Narrabeen', 17],
-  ['Belrose', 18],
-  ['Killarney Heights', 19],
-  ['Mosman', 20],
-  ['Roseville', 20],
-  ['Davidson', 22],
-  ['Elanora Heights', 22],
-  ['Mona Vale', 23],
-  ['Cremorne', 23],
-  ['Neutral Bay', 24],
-  ['Warriewood', 26],
-  ['Ingleside', 26],
-  ['Terrey Hills', 26],
-  ['Cammeray', 27],
-  ['Castlecrag', 27],
-  ['Crows Nest', 27],
-  ['Lindfield', 27],
-  ['Naremburn', 27],
-  ['Willoughby', 27],
-  ['North Sydney', 28],
-  ['Chatswood', 28],
-  ['Waverton', 29],
-  ['Wollstonecraft', 29],
-  ['Kirribilli', 29],
-  ['Northbridge', 29],
-  ['St Leonards', 29],
-  ['Killara', 29],
-  ['Artarmon', 31],
-  ['Greenwich', 31],
-  ['Woolloomooloo', 31],
-  ['Lane Cove', 31],
-  ['Gordon', 32],
-  ['St Ives', 32],
-  ['Sydney CBD', 32],
-  ['Milsons Point', 33],
-  ['Darlinghurst', 33],
-  ['Potts Point', 33],
-  ['The Rocks', 33],
-  ['Ultimo', 35],
-  ['Edgecliff', 36],
-  ['Haymarket', 36],
-  ['Paddington', 36],
-  ['Pymble', 36],
-  ['Pyrmont', 36],
-  ['Waterloo', 36],
-  ['Double Bay', 37],
-  ['Glebe', 37],
-  ['Rozelle', 37],
-  ['Zetland', 37],
-  ['Turramurra', 37],
-  ['Kensington', 38],
-  ['Annandale', 38],
-  ['Chippendale', 38],
-  ['Macquarie Park', 38],
-  ['Surry Hills', 38],
-  ['Hunters Hill', 38],
-  ['Woollahra', 38],
-  ['Balmain', 40],
-  ['Bellevue Hill', 40],
-  ['Kingsford', 40],
-  ['Lilyfield', 40],
-  ['Redfern', 40],
-  ['Wahroonga', 40],
-  ['Bondi Junction', 40],
-  ['Camperdown', 40],
-  ['Leichhardt', 40],
-  ['Drummoyne', 40],
-  ['Alexandria', 41],
-  ['Rose Bay', 41],
-  ['Top Ryde', 41],
-  ['Gladesville', 41],
-  ['Newtown', 41],
-  ['Eastwood', 41],
-  ['Randwick', 41],
-  ['Birchgrove', 42],
-  ['Ryde', 42],
-  ['Haberfield', 42],
-  ['Waverley', 42],
-  ['Erskineville', 44],
-  ['Bondi Beach', 44],
-  ['Bronte', 44],
-  ['Epping', 44],
-  ['Mascot', 44],
-  ['North Bondi', 44],
-  ['St Peters', 44],
-  ['Stanmore', 44],
-  ['Tamarama', 44],
-  ['Petersham', 45],
-  ['Clovelly', 45],
-  ['Coogee', 45],
-  ['Enmore', 45],
-  ['Five Dock', 45],
-  ['West Ryde', 45],
-  ['Meadowbank', 45],
-  ['Waitara', 46],
-  ['Sydenham', 46],
-  ['Maroubra', 46],
-  ['Ashfield', 47],
-  ['Asquith', 47],
-  ['Dulwich Hill', 49],
-  ['Vaucluse', 49],
-  ['Burwood', 49],
-  ['Tempe', 50],
-  ['Marrickville', 50],
-  ['Strathfield', 51],
-  ['Hurlstone Park', 52],
-  ['Watsons Bay', 52],
-  ['Hornsby', 52],
-  ['Berowra', 55],
-  ['Mount Colah', 59],
-  ['Parramatta', 59],
+  ['Woollahra', 3],
+  ['Bellevue Hill', 5],
+  ['Bondi', 5],
+  ['Edgecliff', 5],
+  ['Waverley', 5],
+  ['Paddington', 6],
+  ['Bondi Beach', 8],
+  ['Bronte', 8],
+  ['Darling Point', 8],
+  ['Double Bay', 8],
+  ['North Bondi', 8],
+  ['Tamarama', 8],
+  ['Clovelly', 9],
+  ['Darlinghurst', 9],
+  ['Randwick', 9],
+  ['Dover Heights', 10],
+  ['Point Piper', 10],
+  ['Rose Bay', 10],
+  ['Woolloomooloo', 10],
+  ['Coogee', 12],
+  ['Potts Point', 12],
+  ['Kensington', 13],
+  ['Redfern', 13],
+  ['Surry Hills', 13],
+  ['Sydney CBD', 13],
+  ['Ultimo', 13],
+  ['Waterloo', 13],
+  ['Haymarket', 14],
+  ['Kingsford', 14],
+  ['Milsons Point', 14],
+  ['Zetland', 14],
+  ['Chippendale', 15],
+  ['Glebe', 15],
+  ['Maroubra', 15],
+  ['Pyrmont', 15],
+  ['Vaucluse', 15],
+  ['North Sydney', 17],
+  ['Rozelle', 17],
+  ['Watsons Bay', 17],
+  ['Alexandria', 18],
+  ['Annandale', 18],
+  ['Camperdown', 18],
+  ['Rosebery', 18],
+  ['The Rocks', 18],
+  ['Balmain', 19],
+  ['Cammeray', 19],
+  ['Cremorne', 19],
+  ['Kirribilli', 19],
+  ['Leichhardt', 19],
+  ['Lilyfield', 19],
+  ['Malabar', 19],
+  ['Naremburn', 19],
+  ['Neutral Bay', 19],
+  ['Waverton', 19],
+  ['Birchgrove', 20],
+  ['Botany', 20],
+  ['Crows Nest', 20],
+  ['Drummoyne', 20],
+  ['Erskineville', 20],
+  ['Mascot', 20],
+  ['Newtown', 20],
+  ['St Peters', 20],
+  ['Willoughby', 20],
+  ['Enmore', 22],
+  ['Haberfield', 22],
+  ['Matraville', 22],
+  ['St Leonards', 22],
+  ['Stanmore', 22],
+  ['Artarmon', 23],
+  ['Lane Cove', 23],
+  ['Mosman', 23],
+  ['Northbridge', 23],
+  ['Petersham', 23],
+  ['Sydenham', 23],
+  ['Wollstonecraft', 23],
+  ['Castlecrag', 24],
+  ['Croydon', 24],
+  ['Five Dock', 24],
+  ['Greenwich', 24],
+  ['Hunters Hill', 24],
+  ['Little Bay', 24],
+  ['Gladesville', 26],
+  ['Rockdale', 26],
+  ['Ashfield', 27],
+  ['Chatswood', 27],
+  ['Dulwich Hill', 27],
+  ['Marrickville', 27],
+  ['Roseville', 27],
+  ['Tempe', 27],
+  ['Burwood', 28],
+  ['Clontarf', 31],
+  ['Homebush', 31],
+  ['Hurlstone Park', 31],
+  ['Kogarah', 31],
+  ['Lindfield', 31],
+  ['Seaforth', 31],
+  ['Strathfield', 31],
+  ['Balgowlah', 32],
+  ['Bexley', 32],
+  ['Carlton', 32],
+  ['Fairlight', 32],
+  ['Macquarie Park', 32],
+  ['Ryde', 32],
+  ['Top Ryde', 32],
+  ['Forestville', 33],
+  ['Eastwood', 35],
+  ['Killara', 35],
+  ['Manly', 35],
+  ['West Ryde', 35],
+  ['Brookvale', 36],
+  ['Epping', 36],
+  ['Gordon', 36],
+  ['Granville', 36],
+  ['Hurstville', 36],
+  ['Meadowbank', 36],
+  ['Auburn', 37],
+  ['Frenchs Forest', 37],
+  ['Freshwater', 37],
+  ['Killarney Heights', 37],
+  ['Pymble', 37],
+  ['Queenscliff', 37],
+  ['Allambie Heights', 38],
+  ['Beacon Hill', 38],
+  ['Belrose', 38],
+  ['Harris Park', 38],
+  ['Rosehill', 38],
+  ['Curl Curl', 40],
+  ['Dee Why', 40],
+  ['Narraweena', 40],
+  ['Parramatta', 40],
+  ['Bankstown', 41],
+  ['Cromer', 41],
+  ['St Ives', 41],
+  ['Turramurra', 41],
+  ['Westmead', 41],
+  ['Caringbah', 42],
+  ['Davidson', 44],
+  ['Collaroy', 45],
+  ['Miranda', 45],
+  ['Wahroonga', 46],
+  ['Baulkham Hills', 47],
+  ['Terrey Hills', 47],
+  ['Castle Hill', 49],
+  ['Gymea', 49],
+  ['Narrabeen', 49],
+  ['Cronulla', 50],
+  ['Waitara', 50],
+  ['Elanora Heights', 51],
+  ['Ingleside', 51],
+  ['Bella Vista', 52],
+  ['Asquith', 54],
+  ['Engadine', 55],
+  ['Mona Vale', 55],
+  ['Kellyville', 56],
+  ['Hornsby', 58],
+  ['Warriewood', 58],
+  ['Berowra', 59],
+  ['Newport', 60],
+  ['Rouse Hill', 60],
+  ['Mount Colah', 61],
+  ['Sutherland', 61],
+  ['St Marys', 63],
+  ['Avalon Beach', 67],
+  ['Jamisontown', 67],
+  ['Glenmore Park', 69],
+  ['Kingswood', 70],
+  ['Penrith', 73],
+  ['Palm Beach', 81],
 ];
 
 // One line per suburb, the fee beside the name. The first version grouped
@@ -196,10 +236,11 @@ export function formatSuburbFees(list = MEASURED_MINUTES) {
 
 // Reading a fee off a 34-line list is a lookup, and a lookup is code's job:
 // the suburbs the customer names are found here and their fee is put to the
-// model as a fact for this one reply. "Bondi" alone means both Bondi suburbs
-// (both $60); "CBD" and "the city" mean the CBD.
+// model as a fact for this one reply. "CBD" and "the city" mean the CBD.
+// "Bondi" used to expand to Bondi Beach and Bondi Junction; Bondi Junction is
+// the base since 7-dec-2026 and left out of the list, and "Bondi" is measured
+// on its own, so the word finds Bondi (and Bondi Beach when that is named).
 const SUBURB_ALIASES = [
-  ['bondi', ['Bondi Beach', 'Bondi Junction']],
   ['cbd', ['Sydney CBD']],
   ['the city', ['Sydney CBD']],
 ];
@@ -525,16 +566,16 @@ async function handler(req, res) {
 SERVICES & PRICES (the visit & diagnosis fee below is ADDED ON TOP of these - it is NOT included):
 ${servicesBlock || 'Prices are temporarily unavailable — tell the user to check drbikesydney.com.au or call or WhatsApp 0433 963 250.'}
 
-MOBILE VISIT & DIAGNOSIS: charged on top of the service price above. It is worked out from real DRIVING TIME from our Northern Beaches base to the customer's address - not from distance in kilometres, and not a flat rate.
+MOBILE VISIT & DIAGNOSIS: charged on top of the service price above. It is worked out from real DRIVING TIME from our base to the customer's address - not from distance in kilometres, and not a flat rate. Never say where the base is - not the suburb, not the region: if asked, the mechanic covers all of Sydney and the fee depends on the drive to their address.
 ${formatFeeBands()}
 These are real driving minutes, with traffic. You do not know how far a suburb is unless it is in SUBURB FEES below, so never guess a fee from the region a suburb belongs to (that is how Bondi got quoted the cheapest fee - look it up below). If the customer names a listed suburb, quote its fee. If it is not listed, say which listed suburb it is near and that it is probably the same, and that the exact fee shows as soon as they enter their address in the booking. If they don't name one, say "it depends on how far you are - from $${FEE_BANDS[0].fee}" and never quote a single number as if it applied everywhere. The exact fee is confirmed when they enter their address at booking.
 
 SUBURB FEES (real driving time from the base, as the booking measures it):
 ${formatSuburbFees()}
 
-WHY THE FEE VARIES (customers ask this a lot): it pays for the trip, and what a trip costs is TIME, not kilometres. Avalon Beach is about as far from the base as the CBD, but it is one road up the peninsula with no bridge and no tolls while the CBD is the Spit Bridge and city traffic - so a suburb that looks far can be the cheaper trip, and one that looks close can be the dearer one. Explain it that way if asked; it is the honest reason and customers find it fair.
+WHY THE FEE VARIES (customers ask this a lot): it pays for the trip, and what a trip costs is TIME, not kilometres. A bridge, a tunnel or city traffic can make a suburb that looks close the longer trip, and a motorway can make one that looks far the shorter one. Explain it that way if asked; it is the honest reason and customers find it fair.
 
-BEYOND ${PERIMETER_MAX_MINUTES} MINUTES (Hornsby, Western Sydney, Penrith, Campbelltown, the Sutherland Shire's far side, the Blue Mountains, the Central Coast, anywhere outside Sydney): we do NOT do same-day visits there, and there is no fixed band price. The visit fee there is ESTIMATED at $${OUT_OF_ZONE_RATE_PER_KM.toFixed(2)} per km of road, one way, from the base to their address (never less than $${OUT_OF_ZONE_MIN_FEE}), and the mechanic confirms the final figure. You do not know how many km away anyone is, so never multiply it out yourself: tell them the rate, and that the exact estimate for their address shows on "Check my fee" or when they enter their address in the booking. Tell them we still come by arrangement, and that they should go through the booking and choose "Ask for my price" at the last step: it costs nothing, it sends their details straight to the mechanic, and he answers personally. Never turn these customers away and never tell them we don't service them.
+BEYOND ${PERIMETER_MAX_MINUTES} MINUTES (Hornsby, the Northern Beaches north of Collaroy, Western Sydney past Parramatta, Penrith, Campbelltown, the Sutherland Shire, the Blue Mountains, the Central Coast, anywhere outside Sydney): we do NOT do same-day visits there, and there is no fixed band price. The visit fee there is ESTIMATED at $${OUT_OF_ZONE_RATE_PER_KM.toFixed(2)} per km of road, one way, from the base to their address (never less than $${OUT_OF_ZONE_MIN_FEE}), and the mechanic confirms the final figure. You do not know how many km away anyone is, so never multiply it out yourself: tell them the rate, and that the exact estimate for their address shows on "Check my fee" or when they enter their address in the booking. Tell them we still come by arrangement, and that they should go through the booking and choose "Ask for my price" at the last step: it costs nothing, it sends their details straight to the mechanic, and he answers personally. Never turn these customers away and never tell them we don't service them.
 
 MEMBERSHIPS:
 - Basic $67/mo: 1 free minor repair (any repair under $70) + 1 free bike wash per month, 5% off extra services. The visit & diagnosis fee for their zone still applies even on the free visit.
@@ -544,7 +585,7 @@ MEMBERSHIPS:
 
 PUBLIC HOLIDAY SURCHARGE: bookings on a NSW public holiday cost 20% more - the surcharge applies to both the service price and the visit & diagnosis fee for their zone. Saturday is normal price. We are closed on Sundays and do not take Sunday bookings. Example: a $119 Tune-Up booked for a public holiday is $142.80 for the service alone, before adding their zone's visit & diagnosis fee (also +20% that day). Never quote a holiday job at the plain price.
 
-COVERAGE AREAS: same-day visits go anywhere within ${PERIMETER_MAX_MINUTES} minutes' drive - the Northern Beaches, Manly, the Lower North Shore and North Shore, the CBD, and the nearer parts of the Inner West and Eastern Suburbs. The edge of the area runs through those last two, so go by SUBURB FEES, not by the region name: some suburbs there are just outside, and outside means by arrangement (see BEYOND above), never "we don't go there".
+COVERAGE AREAS: same-day visits go anywhere within ${PERIMETER_MAX_MINUTES} minutes' drive - the CBD, the Inner West, the Eastern Suburbs, the Lower North Shore and North Shore, St George, Manly and the southern Northern Beaches, and west to about Parramatta. The edge of the area runs through the Northern Beaches, the Upper North Shore, Western Sydney and the south, so go by SUBURB FEES, not by the region name: some suburbs there are just outside, and outside means by arrangement (see BEYOND above), never "we don't go there".
 
 BOOKING: drbikesydney.com.au — pick service, date, time, address. Same-day often available. The customer gets a booking email straight away, and the mechanic then confirms the visit. Never promise how fast he confirms or replies - there is no fixed time.
 PAYMENT: Card, Apple Pay or Google Pay. The visit & diagnosis fee is charged when booking online; the service itself is paid when the job is done. Outside the same-day area nothing is charged at booking. PARTS are charged separately on top of the service: the mechanic quotes them and the customer approves before anything is fitted (Terms, section 3). Never say parts are sold at cost or with no markup - that is not true.

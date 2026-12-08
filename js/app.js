@@ -601,12 +601,15 @@ function feeCheckScanningHtml() {
 </div>`;
 }
 
-function feeCheckResultHtml(zoneName, fee) {
+// The label used to be the callout_zones row name ("Northern Beaches"), which
+// told every customer where the base was. Diego, 7-dec-2026: the base is never
+// named. The fee is the only thing this card states.
+function feeCheckResultHtml(fee) {
   return `
 <div style="text-align:center">
-  <div style="font-size:12px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">${escapeHtml(zoneName)}</div>
+  <div style="font-size:12px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Visit &amp; diagnosis fee</div>
   <div class="fee-check-amount" style="font-size:44px;font-weight:900;color:var(--blue-text);line-height:1;font-variant-numeric:tabular-nums" data-target="${Number(fee)}">$0</div>
-  <p class="confirm-box__msg" style="margin-top:10px">Calculated from the distance to our base on the Northern Beaches - the same fee you'll see when you book.</p>
+  <p class="confirm-box__msg" style="margin-top:10px">Calculated from the driving time to your address - the same fee you'll see when you book.</p>
 </div>
 <div class="confirm-box__actions" style="flex-direction:column">
   <button type="button" class="confirm-box__btn confirm-box__btn--go fee-check-continue" style="width:100%">Continue to Booking →</button>
@@ -865,7 +868,7 @@ function openFeeCheckModal(suburb) {
     // Minimum time on the scanning screen so it always reads as "checking",
     // never a flash - even though the real lookup is near-instant.
     await new Promise((res) => setTimeout(res, 1400));
-    if (data && data.covered) setStep(feeCheckResultHtml(data.zoneName, data.calloutFee));
+    if (data && data.covered) setStep(feeCheckResultHtml(data.calloutFee));
     else setStep(feeCheckOutOfZoneHtml(data, suburb));
   }
 

@@ -286,7 +286,7 @@ const refused = zones.filter(
 console.log(`\nVISIT FEES  table: ${[...new Set(zones.map((z) => Number(z.callout_fee)))].sort((a, b) => a - b).map((f) => '$' + f).join(' / ')}`);
 console.log(`            code (VALID_FEES in api/_coverage.js): ${VALID_FEES.map((f) => '$' + f).join(' / ')}, above $${topBand} = outside the perimeter`);
 const ladderAdvice = () => {
-  console.log('    Move FEE_BANDS / PENINSULA_FAR_FEE / NORTH_NEAR_FEE in api/_coverage.js');
+  console.log('    Move FEE_BANDS in api/_coverage.js');
   console.log('    and tests/unit/coverage-resolution.test.js to the same ladder as the table.');
 };
 if (refused.length) {

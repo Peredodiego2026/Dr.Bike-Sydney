@@ -13,7 +13,6 @@ import {
   VALID_FEES,
   formatMinutes,
   estimateOutOfZoneFee,
-  matchFarPeninsula,
   OUT_OF_ZONE_RATE_PER_KM,
   OUT_OF_ZONE_MIN_FEE,
   PERIMETER_MAX_MINUTES,
@@ -517,7 +516,7 @@ async function resolveAddressCoverage(address) {
       return null;
     }),
   ]);
-  return resolveCoverage({ minutes: route?.minutes ?? null, km: route?.km ?? null, zone, address });
+  return resolveCoverage({ minutes: route?.minutes ?? null, km: route?.km ?? null, zone });
 }
 
 // ONE calculator. Every place that quotes or charges a visit & diagnosis fee reads the
@@ -881,13 +880,11 @@ export async function handleRequestQuote(req, res) {
   // The $1.70/km estimate the customer was shown, so Diego answers knowing
   // what number they already have in their head. Rebuilt from the same real
   // minutes and km the booking measured: 'out' here is exactly the
-  // driving-time layer's 'out' in resolveCoverage - past the perimeter and not
-  // the far peninsula. Not re-routed: this runs after the enquiry is saved
-  // and must not add a network call that could fail.
+  // driving-time layer's 'out' in resolveCoverage - past the perimeter. Not
+  // re-routed: this runs after the enquiry is saved and must not add a
+  // network call that could fail.
   const estimate =
-    !matchFarPeninsula(address) && Number(trip_minutes) > PERIMETER_MAX_MINUTES
-      ? estimateOutOfZoneFee(trip_km)
-      : null;
+    Number(trip_minutes) > PERIMETER_MAX_MINUTES ? estimateOutOfZoneFee(trip_km) : null;
 
   const waText =
     'Hola Dr. Bike! Quiero consultar el precio para:' +

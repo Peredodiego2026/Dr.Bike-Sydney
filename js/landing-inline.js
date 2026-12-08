@@ -1500,12 +1500,12 @@ function feeCheckScanningHtml() {
   );
 }
 
-function feeCheckResultHtml(zoneName, fee) {
+function feeCheckResultHtml(fee) {
   return feeCheckCardHtml(
     '<div style="text-align:center">'
-    + '<div style="font-size:13px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">' + esc(zoneName) + '</div>'
+    + '<div style="font-size:13px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">Visit &amp; diagnosis fee</div>'
     + '<div class="fee-check-amount" style="font-size:48px;font-weight:900;color:var(--blue-text);line-height:1;font-variant-numeric:tabular-nums" data-target="' + Number(fee) + '">$0</div>'
-    + '<div style="font-size:13px;color:var(--gray);margin-top:12px;max-width:280px;margin-left:auto;margin-right:auto">Calculated from the distance to our base on the Northern Beaches - the same fee you\'ll see when you book.</div>'
+    + '<div style="font-size:13px;color:var(--gray);margin-top:12px;max-width:280px;margin-left:auto;margin-right:auto">Calculated from the driving time to your address - the same fee you\'ll see when you book.</div>'
     + '<button class="fee-check-continue" type="button" style="width:100%;margin-top:22px;padding:13px;background:var(--blue);color:var(--white);border:none;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">Continue to Booking &rarr;</button>'
     + '<button class="fee-check-again" type="button" style="width:100%;margin-top:6px;padding:10px;background:transparent;color:var(--gray);border:none;font-size:13px;cursor:pointer;font-family:inherit">Check another suburb</button>'
     + '</div>'
@@ -1601,7 +1601,7 @@ function openFeeCheckModal() {
     // Minimum time on the scanning screen so it always reads as "checking",
     // never a flash - even though the real lookup is near-instant.
     await new Promise((res) => setTimeout(res, 1400));
-    if (data && data.covered) setStep(feeCheckResultHtml(data.zoneName, data.calloutFee));
+    if (data && data.covered) setStep(feeCheckResultHtml(data.calloutFee));
     else setStep(feeCheckOutOfZoneHtml(data, suburb));
   }
 

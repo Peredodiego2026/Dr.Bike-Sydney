@@ -1,8 +1,11 @@
 // tests/unit/chatbot-suburb-fees.test.js - asked "how much to Bondi?" on
 // 5-nov-2026 the chatbot said $35 ($154 in total): it knew the fee bands but
-// not how far Bondi is, and guessed from "Eastern Suburbs". Bondi Beach is 44
+// not how far Bondi is, and guessed from "Eastern Suburbs". Bondi Beach was 44
 // minutes, $60. The bot now gets measured minutes, and the fee for each
 // comes from the same function the booking charges with.
+//
+// The base moved from Curl Curl to Bondi Junction on 7-dec-2026 and every
+// suburb was measured again; the expectations below are the new minutes.
 //
 // With that list in the prompt (#590) it STILL said "Bondi Beach is $35 ...
 // about 44 minutes" three times out of three, so the suburbs a customer names
@@ -28,26 +31,27 @@ const lineFor = (block, name) => block.split('\n').find((l) => l.startsWith(`- $
 describe('the chatbot quotes suburbs from measured driving time', () => {
   const block = formatSuburbFees();
 
-  it('Bondi is $60, not the cheapest band', () => {
-    expect(lineFor(block, 'Bondi Beach')).toBe('- Bondi Beach: 44 min - visit & diagnosis fee $60');
-    expect(lineFor(block, 'Bondi Junction')).toMatch(/fee \$60$/);
+  it('Bondi and Bondi Beach are the first band', () => {
+    expect(lineFor(block, 'Bondi Beach')).toBe('- Bondi Beach: 8 min - visit & diagnosis fee $35');
+    expect(lineFor(block, 'Bondi')).toMatch(new RegExp(`fee \\$${FEE_BANDS[0].fee}$`));
   });
 
-  it('Manly and Mosman are the first band', () => {
-    expect(lineFor(block, 'Manly')).toMatch(new RegExp(`fee \\$${FEE_BANDS[0].fee}$`));
-    expect(lineFor(block, 'Mosman')).toMatch(new RegExp(`fee \\$${FEE_BANDS[0].fee}$`));
+  it('Manly and Mosman are the middle band', () => {
+    expect(lineFor(block, 'Manly')).toMatch(new RegExp(`fee \\$${FEE_BANDS[1].fee}$`));
+    expect(lineFor(block, 'Mosman')).toMatch(new RegExp(`fee \\$${FEE_BANDS[1].fee}$`));
   });
 
-  it('Marrickville is outside the same-day area, with no price', () => {
-    expect(lineFor(block, 'Marrickville')).toMatch(
+  it('Mona Vale is outside the same-day area, with no price', () => {
+    expect(lineFor(block, 'Mona Vale')).toMatch(
       /outside the same-day area, by arrangement, no fixed price$/
     );
   });
 
-  // Measured without a postcode (5-nov), "Randwick NSW" was the council area,
-  // 46 minutes: the bot said outside while a Randwick address booked at $60.
+  // Measured without a postcode (5-nov), "Randwick NSW" was the council area:
+  // the bot said outside while a Randwick address booked at $60. With the
+  // postcode it is the suburb a customer types.
   it('Randwick is measured as the suburb a customer types, not the council', () => {
-    expect(lineFor(block, 'Randwick')).toBe('- Randwick: 41 min - visit & diagnosis fee $60');
+    expect(lineFor(block, 'Randwick')).toBe('- Randwick: 9 min - visit & diagnosis fee $35');
   });
 
   it('every listed suburb gets exactly the fee the booking would charge', () => {
@@ -59,17 +63,26 @@ describe('the chatbot quotes suburbs from measured driving time', () => {
     }
   });
 
-  // The Terrey Hills flat fee went on 5-nov-2026; it pays by the clock now.
+  // The Terrey Hills flat fee went on 5-nov-2026; it pays by the clock now,
+  // and from Bondi Junction the clock puts it past the perimeter.
   it('no flat fee for Terrey Hills any more', () => {
     expect(formatFeeBands()).not.toContain('Terrey Hills');
-    expect(lineFor(block, 'Terrey Hills')).toMatch(/fee \$45$/);
+    expect(lineFor(block, 'Terrey Hills')).toMatch(/outside the same-day area/);
   });
 
-  // The peninsula has its own flat fee; listing it by minutes would contradict it.
-  it('neither the far peninsula nor the base suburb is in the list', () => {
-    for (const name of ['Newport', 'Avalon Beach', 'Palm Beach', 'Bayview', 'Curl Curl']) {
-      expect(lineFor(block, name), name).toBeUndefined();
+  // The far peninsula lost its flat fee on 7-dec-2026, so it is listed by
+  // minutes like anywhere else.
+  it('the far peninsula is listed by the clock, outside the same-day area', () => {
+    for (const name of ['Newport', 'Avalon Beach', 'Palm Beach']) {
+      expect(lineFor(block, name), name).toMatch(/outside the same-day area/);
     }
+    expect(formatFeeBands()).not.toMatch(/Palm Beach|flat/);
+  });
+
+  // A "Bondi Junction: 1 min" line would tell the model, and through it the
+  // customer, where the base is.
+  it('the base suburb is not in the list', () => {
+    expect(lineFor(block, 'Bondi Junction')).toBeUndefined();
   });
 
   it('the prompt carries the list and no longer names Randwick as covered', () => {
@@ -81,32 +94,27 @@ describe('the chatbot quotes suburbs from measured driving time', () => {
 describe('the suburbs a customer names are looked up, not left to the model', () => {
   it('the exact question that got $35', () => {
     expect(suburbFactsFor('How much is the visit fee to Bondi?')).toBe(
-      '- Bondi Junction: 40 min - visit & diagnosis fee $60\n' +
-        '- Bondi Beach: 44 min - visit & diagnosis fee $60'
+      '- Bondi: 5 min - visit & diagnosis fee $35'
     );
   });
 
-  it('a specific Bondi means only that one', () => {
-    expect(suburbFactsFor("I'm in Bondi Junction")).toBe(
-      '- Bondi Junction: 40 min - visit & diagnosis fee $60'
-    );
+  it('Bondi Junction never produces a line of its own', () => {
+    expect(suburbFactsFor("I'm in Bondi Junction")).not.toContain('Bondi Junction');
   });
 
   it('several suburbs, any case', () => {
     const facts = suburbFactsFor('newtown or MANLY, whichever is cheaper');
-    expect(facts).toContain('- Manly: 10 min');
-    expect(facts).toContain('- Newtown: 41 min');
+    expect(facts).toContain('- Manly: 35 min');
+    expect(facts).toContain('- Newtown: 20 min');
   });
 
   it('an outside suburb gets no price', () => {
-    expect(suburbFactsFor('Do you come to Marrickville?')).toMatch(
-      /^- Marrickville: 50 min - outside/
-    );
+    expect(suburbFactsFor('Do you come to Mona Vale?')).toMatch(/^- Mona Vale: 55 min - outside/);
   });
 
   it('CBD and "the city" are the CBD', () => {
-    expect(suburbFactsFor('how much in the CBD')).toMatch(/^- Sydney CBD: 32 min/);
-    expect(suburbFactsFor('I work in the city')).toMatch(/^- Sydney CBD: 32 min/);
+    expect(suburbFactsFor('how much in the CBD')).toMatch(/^- Sydney CBD: 13 min/);
+    expect(suburbFactsFor('I work in the city')).toMatch(/^- Sydney CBD: 13 min/);
   });
 
   it('no suburb, no facts - and no false hit inside another word', () => {

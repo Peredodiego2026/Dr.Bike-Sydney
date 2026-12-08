@@ -3,19 +3,14 @@
 // The coverage section (conversion study, 2026-11-03, phase 2) prints the
 // visit fee ladder in plain text. The ladder lives in api/_coverage.js and the
 // server charges from it, so the moment the two disagree the page is quoting a
-// price nobody will be charged. Every number and suburb on the page is checked
-// against the module here instead of against a copy of it.
+// price nobody will be charged. Every number on the page is checked against
+// the module here instead of against a copy of it.
+//
+// Since 7-dec-2026 the band rows name no suburbs: the cheapest band's examples
+// told everyone where the base is, and Diego does not want that known.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import {
-  BASE,
-  FEE_BANDS,
-  PENINSULA_FAR_FEE,
-  PENINSULA_FAR_SUBURBS,
-  PERIMETER_MAX_MINUTES,
-  feeForMinutes,
-} from '../../api/_coverage.js';
-import { MEASURED_MINUTES } from '../../api/chat.js';
+import { BASE, FEE_BANDS, PERIMETER_MAX_MINUTES } from '../../api/_coverage.js';
 
 const read = (p) => fs.readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const landing = read('landing.html');
@@ -26,18 +21,12 @@ const section = landing.slice(a, landing.indexOf('</section>', a));
 const row = (fee) => {
   const m = section.match(
     new RegExp(
-      `<li>\\s*<div><strong>([^<]+)</strong><span>([^<]+)</span></div>\\s*<b data-fee="${fee}">([^<]+)</b>`
+      `<li>\\s*<div><strong>([^<]+)</strong>(?:<span>([^<]+)</span>)?</div>\\s*<b data-fee="${fee}">([^<]+)</b>`
     )
   );
   expect(m, `row ${fee} is missing`).toBeTruthy();
-  return { title: m[1], places: m[2], price: m[3] };
+  return { title: m[1], places: m[2] ?? '', price: m[3] };
 };
-const placesIn = (text) =>
-  text
-    .replace(/ and /g, ', ')
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
 
 describe('the coverage section quotes the fees the server charges', () => {
   it('exists, between the team and the plans', () => {
@@ -58,24 +47,18 @@ describe('the coverage section quotes the fees the server charges', () => {
     );
   });
 
-  // Every suburb a row names was measured, and pays that row's fee. "Manly to
-  // Mona Vale and Terrey Hills" stayed on the $35 row for a while after
-  // neither was $35 any more - this is what stops that.
-  it.each(['near', 'mid', 'perimeter'])('every suburb on the %s row pays its fee', (key) => {
-    const { places, price } = row(key);
-    const minutesOf = new Map(MEASURED_MINUTES.map(([n, m]) => [n.toLowerCase(), m]));
-    for (const place of placesIn(places)) {
-      const name = place === 'the cbd' ? 'sydney cbd' : place;
-      expect(minutesOf.has(name), `${place} was never measured`).toBe(true);
-      expect(`$${feeForMinutes(minutesOf.get(name))}`, place).toBe(price);
-    }
+  // The rows used to carry example suburbs, and they drifted ("Manly to Mona
+  // Vale and Terrey Hills" stayed on the $35 row after neither was $35). Since
+  // 7-dec-2026 they carry none: the examples under the cheapest band said
+  // where the base is.
+  it.each(['near', 'mid', 'perimeter'])('the %s row names no suburb', (key) => {
+    expect(row(key).places).toBe('');
   });
 
-  it('the far peninsula: its own fee, and only suburbs the module knows', () => {
-    expect(row('peninsula').price).toBe(`$${PENINSULA_FAR_FEE}`);
-    for (const place of placesIn(row('peninsula').places)) {
-      expect(PENINSULA_FAR_SUBURBS.has(place), `${place} is not a far-peninsula suburb`).toBe(true);
-    }
+  // The far peninsula's flat fee went with the move to Bondi Junction.
+  it('there is no far-peninsula row any more', () => {
+    expect(section).not.toContain('data-fee="peninsula"');
+    expect(section).not.toMatch(/far peninsula/i);
   });
 
   it('the perimeter: the last band, and the same number of minutes', () => {

@@ -19,10 +19,22 @@
 // lookup failed. A person in Dee Why who types "154 pacific pde" must not be
 // turned away because a geocoder did not recognise the street.
 
-// Curl Curl - where the van starts its day. Every time below is measured from
-// here. When a second van gets its own base, this becomes a list and the
-// nearest base wins; the arithmetic does not change.
-export const BASE = { suburb: 'Curl Curl', lat: -33.7688, lng: 151.2926 };
+// Where the van starts its day. Every time below is measured from here. When
+// a second van gets its own base, this becomes a list and the nearest base
+// wins; the arithmetic does not change.
+//
+// Bondi Junction since 7-dec-2026. Until then it was Curl Curl, on the
+// Northern Beaches; Diego moved, and drew the new base on a map as the box
+// from Rose Bay down to Bondi Junction: "pon que la base es esta area ...
+// dentro de ese cuadro, que salga $35 el fee". Bondi Junction is the middle of
+// that box, and every suburb in it measured 10 real minutes or less, so all of
+// it is in the first band.
+//
+// The base is NEVER named in anything a customer reads. Diego, same day:
+// customers near a stated base assume it is cheaper there, and he has
+// customers all over Sydney now. The fee follows the clock; the copy says
+// "Sydney" and nothing narrower.
+export const BASE = { suburb: 'Bondi Junction', lat: -33.8915, lng: 151.2502 };
 
 // ── The clock ─────────────────────────────────────────────────────────────
 //
@@ -51,7 +63,7 @@ export function toRealMinutes(routerMinutes) {
 // (diesel at $2.47/L over 11 km/L, plus tyres, servicing, depreciation,
 // insurance) or $114 on the ATO's per-km rate, plus motorway tolls - against
 // a $45 call-out. And that ignores the unpaid driving hours, which is the
-// larger loss: the same hours do three jobs on the Northern Beaches.
+// larger loss: the same hours do three jobs near the base.
 //
 // He set it knowing it stretches: "con trafico las zonas a 45 min seran de 1
 // hora". 45 is the planning number, not the worst case.
@@ -79,101 +91,16 @@ export const FEE_BANDS = [
   { maxMinutes: PERIMETER_MAX_MINUTES, fee: 60 },
 ];
 
+// The far peninsula (removed 7-dec-2026): Newport to Palm Beach used to pay a
+// flat fee whatever the clock said, because from Curl Curl it was the home
+// corridor. From Bondi Junction it is 60 to 81 minutes away, so it pays what
+// the clock says, like everyone else - past 45 minutes that is the per-km
+// estimate below and a quote, not a card.
+
 // The fees a booking is ever allowed to be charged. Used to sanity-check a
 // payment that arrives while the address cannot be re-resolved (see
 // handleCreateBooking): anything not on this list is refused.
-
-// ── The far peninsula ─────────────────────────────────────────────────────
-//
-// North of Mona Vale the time bands get it wrong, and the reason is the map:
-// Barrenjoey Road is the only road up, it runs the length of the peninsula,
-// and Palm Beach is 46 minutes from Curl Curl - one minute past the perimeter.
-// Measured, not guessed (Google, 25-aug-2026: Curl Curl to Palm Beach, 46 min
-// / 30.7 km). So the tip of Diego's own peninsula was being told we do not
-// come, and Whale Beach was priced at $45, like a trip across the Spit to the
-// CBD.
-//
-// It is not the same kind of trip. No bridge, no tolls, no city traffic, one
-// straight road through the suburbs the van already works in. It is the home
-// corridor, and it is capped at $45 however far up it goes (it was $35 until
-// the +$10 of 24-oct-2026).
-//
-// Coded here and not in a table on purpose. Diego asked for this to be "by
-// zone" so it can never error: a routing service that is down, a geocoder
-// that has never heard of Careel Bay, a database that times out - none of
-// them can turn a Palm Beach address into a rejection, because none of them
-// are consulted. The postcode or the suburb name is enough.
-export const PENINSULA_FAR_FEE = 45;
-
-// 2104 Bayview, 2105 Church Point and the offshore communities, 2106 Newport,
-// 2107 Avalon Beach and neighbours, 2108 Palm Beach and Whale Beach.
-export const PENINSULA_FAR_POSTCODES = new Set(['2104', '2105', '2106', '2107', '2108']);
-
-export const PENINSULA_FAR_SUBURBS = new Set([
-  'bayview',
-  'church point',
-  'scotland island',
-  'elvina bay',
-  'lovett bay',
-  'morning bay',
-  'newport',
-  'newport beach',
-  'bilgola',
-  'bilgola beach',
-  'bilgola plateau',
-  'avalon',
-  'avalon beach',
-  'north avalon',
-  'clareville',
-  'careel bay',
-  'whale beach',
-  'palm beach',
-  'coasters retreat',
-  'great mackerel beach',
-  'mackerel beach',
-]);
-
-// A street can be named after a suburb - "12 Newport Rd, Dee Why" is Dee Why,
-// not Newport - so a bare substring search would overcharge the wrong people.
-// The suburb is matched only as a WHOLE comma-separated part of the address,
-// which is how Nominatim returns it and how people write it. The postcode is
-// checked first: it is the one part of an Australian address that cannot be
-// ambiguous.
-function matchZoneList(address, postcodes, suburbs) {
-  if (!address || typeof address !== 'string') return null;
-  const lower = address.toLowerCase();
-
-  for (const pc of lower.match(/\b\d{4}\b/g) || []) {
-    if (postcodes.has(pc)) return 'postcode';
-  }
-
-  const parts = lower
-    .split(',')
-    .map((part) =>
-      part
-        .replace(/\b(nsw|new south wales|australia)\b/g, '')
-        .replace(/\b\d{4}\b/g, '')
-        .trim()
-    )
-    .filter(Boolean);
-  for (const part of parts) {
-    if (suburbs.has(part)) return 'suburb';
-  }
-  return null;
-}
-
-export function matchFarPeninsula(address) {
-  const how = matchZoneList(address, PENINSULA_FAR_POSTCODES, PENINSULA_FAR_SUBURBS);
-  return how ? { fee: PENINSULA_FAR_FEE, basis: `peninsula-${how}` } : null;
-}
-
-// PENINSULA_FAR_FEE has to be in here explicitly. It used to arrive by
-// accident, because $35 happened to be the middle band's price; collapsing to
-// two bands would have dropped it, and a Palm Beach customer who paid $35 and
-// then hit a geocoder outage would have had a perfectly good payment refused.
-export const VALID_FEES = [...new Set([...FEE_BANDS.map((b) => b.fee), PENINSULA_FAR_FEE])].sort(
-  (a, b) => a - b
-);
+export const VALID_FEES = [...new Set(FEE_BANDS.map((b) => b.fee))].sort((a, b) => a - b);
 
 // ── Past the perimeter: a per-kilometre estimate ──────────────────────────
 //
@@ -233,37 +160,18 @@ export function formatMinutes(minutes) {
 //   minutes - real driving minutes from BASE, or null if routing failed
 //   zone    - a `callout_zones` match ({ calloutFee, zoneName }), or null
 //   km      - road distance, for the message to Diego. Never affects the price.
-//   address - the raw address text, for the far-peninsula match (Layer 0).
 //
 // Returns { covered, calloutFee, minutes, km, zoneName, basis }.
 // `covered` is deliberately three-valued: 'in' | 'out' | 'unknown'.
 // 'unknown' does NOT mean rejected: the person keeps their booking and ends
 // on a free quote request, exactly like an out-of-perimeter address.
-export function resolveCoverage({ minutes = null, zone = null, km = null, address = null } = {}) {
+export function resolveCoverage({ minutes = null, zone = null, km = null } = {}) {
   // `minutes` arrives from the router, which assumes empty roads. Everything
   // below - the bands, the perimeter, the number Diego reads in his WhatsApp
   // message - is in REAL minutes. Converted once, here.
   const real = toRealMinutes(minutes);
   const mins = real === null ? null : Math.round(real);
   const distanceKm = Number.isFinite(km) ? Math.round(km) : null;
-
-  // Layer 0: the hand-drawn far peninsula, decided by postcode or suburb name
-  // alone. It runs FIRST and it is the only layer that can overrule the clock,
-  // because the clock cannot see that a road has no bridge and no toll. Palm
-  // Beach is 46 real minutes and would otherwise be refused for being one
-  // minute too far up a road the mechanic drives anyway. Nothing here depends
-  // on a network call, which is the whole point - see matchZoneList.
-  const peninsula = matchFarPeninsula(address);
-  if (peninsula) {
-    return {
-      covered: 'in',
-      calloutFee: peninsula.fee,
-      minutes: mins,
-      km: distanceKm,
-      zoneName: zone?.zoneName ?? 'Northern Beaches (far)',
-      basis: peninsula.basis,
-    };
-  }
 
   // Layer 1: real driving time. The only measure that matches what the trip
   // actually costs, so it wins whenever it is available.
