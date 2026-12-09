@@ -19,13 +19,21 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
 const SERVICE = { id: 'svc-1', name: 'Hydro Brake Install', price: 65, duration_max: 40 };
 
 // Any table the handler asks for that nobody seeded answers "no rows" rather
-// than undefined - callout_zones, van_zones and availability are all read on
-// this path and none of them need to hold anything for it to work.
+// than undefined - van_zones and availability are read on this path and need
+// nothing in them. callout_zones holds the one row the address below matches:
+// it is the fallback the price comes from when routing is down, which with
+// fetch stubbed it always is.
 let db;
 let seq;
 const freshDb = () =>
   new Proxy(
-    { bookings: [], services: [SERVICE] },
+    {
+      bookings: [],
+      services: [SERVICE],
+      // As scripts/move-base-bondi-junction.sql leaves it (7-dec-2026), cut to
+      // the one suburb this test books in.
+      callout_zones: [{ name: 'Banda $45 (20 a 35 min)', callout_fee: 45, suburbs: ['mosman'] }],
+    },
     { get: (t, k) => (typeof k === 'string' && !(k in t) ? (t[k] = []) : t[k]) }
   );
 
@@ -83,10 +91,9 @@ function table(name) {
 vi.mock('stripe', () => ({
   default: class {
     constructor() {
-      // $45 is the far peninsula's flat fee (PENINSULA_FAR_FEE), which is what
-      // the address below
-      // resolves to with no network at all (api/_coverage.js). A different
-      // number here would be refunded as an amount mismatch, correctly.
+      // $45 is the callout_zones fee the address below resolves to with no
+      // network at all (layer 2 in api/_coverage.js). A different number here
+      // would be refunded as an amount mismatch, correctly.
       this.paymentIntents = { retrieve: async (id) => ({ id, status: 'succeeded', amount: 4500 }) };
       this.checkout = { sessions: { retrieve: async () => ({}) } };
       this.refunds = { create: async () => ({ id: 're_1' }) };
@@ -102,10 +109,8 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }));
 
-// Avalon Beach is the hand-drawn far peninsula, matched on the postcode
-// alone precisely so an outage cannot turn a booking away - but
-// resolveAddressCoverage still ASKS the router in parallel. Stubbed so the
-// suite never reaches OSRM or Nominatim.
+// resolveAddressCoverage asks the router first. Stubbed so the suite never
+// reaches OSRM or Nominatim, and the fee comes from the seeded zone row.
 globalThis.fetch = async () => ({
   ok: false,
   status: 503,
@@ -132,10 +137,11 @@ const GUEST = {
   service_name: SERVICE.name,
   scheduled_date: '2026-10-15', // a Thursday - no Sunday surcharge
   scheduled_time: '09:00',
-  // Terrey Hills until 5-nov-2026, when its own flat-fee zone was removed:
-  // with the network stubbed it no longer resolves, and the test kept passing
-  // down a different path. The peninsula still resolves offline.
-  address: '12 Barrenjoey Rd, Avalon Beach NSW 2107',
+  // Terrey Hills until 5-nov-2026, then Avalon Beach until 7-dec-2026: each
+  // time the flat fee it leaned on was removed, it stopped resolving offline
+  // and the test kept passing down a different path. A zone row does not go
+  // away with a rule in code.
+  address: '12 Military Rd, Mosman NSW 2088',
 };
 
 const call = (over) => {
@@ -170,6 +176,8 @@ describe('a guest gets all the way through', () => {
     const row = db.bookings[0];
     expect(row.id).toBe(hold.body.id);
     expect(row.stripe_payment_intent_id).toBe('pi_test_123');
+    // Priced by the zone row, not let through as an unresolved address.
+    expect(row.callout_fee).toBe(45);
     expect(row.client_email).toBe(GUEST.client_email);
     expect(row.client_phone).toBe(GUEST.client_phone);
     // A guest has no account, and must not be able to attach someone else's.

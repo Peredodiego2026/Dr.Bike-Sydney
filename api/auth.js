@@ -6,7 +6,17 @@ import Stripe from 'stripe';
 import { issueGiftCard } from './_gift-cards.js';
 import crypto from 'crypto';
 import { geocodeAddress, drivingRoute, drivingRouteGeometry, suggestAddresses } from './_eta.js';
-import { resolveCoverage, needsQuote, BASE, VALID_FEES, formatMinutes } from './_coverage.js';
+import {
+  resolveCoverage,
+  needsQuote,
+  BASE,
+  VALID_FEES,
+  formatMinutes,
+  estimateOutOfZoneFee,
+  OUT_OF_ZONE_RATE_PER_KM,
+  OUT_OF_ZONE_MIN_FEE,
+  PERIMETER_MAX_MINUTES,
+} from './_coverage.js';
 import {
   guard,
   rateLimit,
@@ -506,7 +516,7 @@ async function resolveAddressCoverage(address) {
       return null;
     }),
   ]);
-  return resolveCoverage({ minutes: route?.minutes ?? null, km: route?.km ?? null, zone, address });
+  return resolveCoverage({ minutes: route?.minutes ?? null, km: route?.km ?? null, zone });
 }
 
 // ONE calculator. Every place that quotes or charges a visit & diagnosis fee reads the
@@ -669,7 +679,20 @@ async function handleCheckCoverage(req, res) {
     minutes: r.minutes,
     km: r.km,
     needsQuote: needsQuote(r),
+    ...outOfZoneEstimate(r),
   });
+}
+
+// The $1.70/km figure for an address we KNOW is past the perimeter (see
+// api/_coverage.js). Only 'out', never 'unknown': an address we could not
+// place has no km to multiply, and a guess is exactly what that layer refuses
+// to make. Shown to the customer, never charged - calloutFee stays null.
+function outOfZoneEstimate(r) {
+  return {
+    estimatedFee: r.covered === 'out' ? estimateOutOfZoneFee(r.km) : null,
+    ratePerKm: OUT_OF_ZONE_RATE_PER_KM,
+    minFee: OUT_OF_ZONE_MIN_FEE,
+  };
 }
 
 // Matches an address's suburb against callout_zones. Returns { calloutFee,
@@ -854,12 +877,22 @@ export async function handleRequestQuote(req, res) {
     `Direccion: ${address}`,
     client_name ? `Nombre: ${client_name}` : '',
   ].filter(Boolean);
+  // The $1.70/km estimate the customer was shown, so Diego answers knowing
+  // what number they already have in their head. Rebuilt from the same real
+  // minutes and km the booking measured: 'out' here is exactly the
+  // driving-time layer's 'out' in resolveCoverage - past the perimeter. Not
+  // re-routed: this runs after the enquiry is saved and must not add a
+  // network call that could fail.
+  const estimate =
+    Number(trip_minutes) > PERIMETER_MAX_MINUTES ? estimateOutOfZoneFee(trip_km) : null;
+
   const waText =
     'Hola Dr. Bike! Quiero consultar el precio para:' +
     '\n\n' +
     waFields.join('\n') +
     '\n\n' +
-    `Su sistema me marco: ${trip} desde su zona`;
+    `Su sistema me marco: ${trip} desde su zona` +
+    (estimate ? `\nTarifa estimada que me mostro: $${estimate.toFixed(2)}` : '');
 
   // Backstop: if they never tap send, Diego still finds out. Best-effort -
   // a notification that fails must not lose the enquiry, which is already
@@ -880,7 +913,7 @@ export async function handleRequestQuote(req, res) {
         date: scheduled_date,
         time: scheduled_time,
         address,
-        trip,
+        trip: estimate ? `${trip} · estimado $${estimate.toFixed(2)}` : trip,
         replyUrl: `https://wa.me/${String(client_phone).replace(/\D/g, '').replace(/^0/, '61')}`,
       },
     }),
@@ -905,6 +938,7 @@ async function handleZonePrice(req, res) {
     minutes: r.minutes,
     km: r.km,
     needsQuote: needsQuote(r),
+    ...outOfZoneEstimate(r),
   });
 }
 
@@ -6448,7 +6482,8 @@ async function handleGoogleCalendarConnect(req, res) {
     // webmasters.readonly feeds the Google Search card on Admin > Analytics
     // (api/_search-console.js). It is read-only, but it covers every Search
     // Console property this Google account can see, not just this site.
-    scope: 'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/webmasters.readonly',
+    scope:
+      'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/webmasters.readonly',
     include_granted_scopes: 'true',
     state: req.query.ticket,
   });
@@ -6755,12 +6790,17 @@ export async function handleAdminTranslateBio(req, res, deps = {}) {
     }
   }
 
-  let q = auth.sb.from('escalation_contacts').update({ bio_es: es, bio_zh: zh }).eq('id', contact_id);
+  let q = auth.sb
+    .from('escalation_contacts')
+    .update({ bio_es: es, bio_zh: zh })
+    .eq('id', contact_id);
   q = c.bio === null || c.bio === undefined ? q.is('bio', null) : q.eq('bio', c.bio);
   const { data: written, error } = await q.select('id');
   if (error) return res.status(500).json({ error: error.message });
   if (!written || !written.length) {
-    return res.status(409).json({ error: 'bio_changed', message: 'The bio changed while it was being translated.' });
+    return res
+      .status(409)
+      .json({ error: 'bio_changed', message: 'The bio changed while it was being translated.' });
   }
   return res.status(200).json({ ok: true, bio_es: es, bio_zh: zh });
 }

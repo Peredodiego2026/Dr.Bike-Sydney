@@ -79,9 +79,13 @@ convert, never raise it.
 - Stripe LIVE keys active in production
 - Mobile (index.html): visit & diagnosis fee charged via Stripe at booking step 3
   (PaymentIntent). The fee comes from DRIVING TIME from the base, in
-  `api/_coverage.js` (`FEE_BANDS`, `PENINSULA_FAR_FEE`, `NORTH_NEAR_FEE`);
-  the `callout_zones` table is only the fallback when routing is down and holds
-  the same ladder. **The cheapest visit is $35** since the +$10 of 24-oct-2026.
+  `api/_coverage.js` (`FEE_BANDS`; `BASE` is Bondi Junction since 2026-12-07,
+  Curl Curl before). **No customer-facing copy names the base or its area** -
+  Diego's rule: people near a stated base assume they pay less. The far
+  peninsula's flat fee was removed with the move; every fee is a band.
+  The `callout_zones` table is only the fallback when routing is down and holds
+  the same ladder (rows renamed per band by `scripts/move-base-bondi-junction.sql`).
+  **The cheapest visit is $35** since the +$10 of 24-oct-2026.
   This block said "from $25" until 2026-11-01 and a session quoted $25 to Diego
   from it - read `FEE_BANDS` before quoting any visit fee. The server is
   authoritative and refunds any Stripe charge whose amount doesn't match the

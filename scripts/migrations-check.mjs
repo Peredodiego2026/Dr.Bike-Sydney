@@ -23,6 +23,8 @@ const NOT_A_MIGRATION = {
   'backfill-referral-codes-2026-07-20.sql':
     'one-off data backfill, not a schema change - the runbook verifies it with its own count query instead',
   'check-mechanic-pin-columns.sql': 'a diagnostic SELECT, it changes nothing',
+  'move-base-bondi-junction.sql':
+    'a one-off data UPDATE of callout_zones (the base moved, 2026-12-07), not a schema change - it carries its own verify query',
   'restore-thais-booking-2026-08-05.sql':
     'a one-off repair of a single booking from 2026-08-05, not something a fresh database needs',
 };

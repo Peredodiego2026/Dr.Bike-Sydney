@@ -59,7 +59,7 @@
   {"@context":"https://schema.org","@type":"LocalBusiness","name":"Dr. Bike Sydney","telephone":"+61433963250","email":"contact@drbikesydney.com.au","address":{"@type":"PostalAddress","addressLocality":"Sydney","addressRegion":"NSW","addressCountry":"AU"},"priceRange":"$$","openingHours":"Mo-Sa 08:00-17:00","url":"https://drbikesydney.com.au","description":"Professional mobile bicycle repair service in Sydney. We come to you, fully equipped.","areaServed":{"@type":"City","name":"Sydney"},"image":"https://drbikesydney.com.au/og-image.png","hasMap":"https://maps.google.com/?cid=5946764877006490248","sameAs":["https://www.instagram.com/drbike_au/","https://maps.google.com/?cid=5946764877006490248"],"hasOfferCatalog":{"@type":"OfferCatalog","name":"Bike Services","itemListElement":[{"@type":"Offer","itemOffered":{"@type":"Service","name":"Tune-Up","description":"Adjust brakes & gears, lube chain, safety check"},"price":"119","priceCurrency":"AUD","availability":"https://schema.org/InStock"},{"@type":"Offer","itemOffered":{"@type":"Service","name":"Standard Service","description":"Full tune-up + wheel true + drivetrain clean"},"price":"159","priceCurrency":"AUD","availability":"https://schema.org/InStock"},{"@type":"Offer","itemOffered":{"@type":"Service","name":"Standard+ Service","description":"Everything in Standard + new cables & housing"},"price":"209","priceCurrency":"AUD","availability":"https://schema.org/InStock"},{"@type":"Offer","itemOffered":{"@type":"Service","name":"Inner Tube Replacement","description":"New inner tube fitted, per wheel (tube extra)"},"price":"25","priceCurrency":"AUD","availability":"https://schema.org/InStock"}]}}
   </script>
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What areas do you service?","acceptedAnswer":{"@type":"Answer","text":"Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are."}},{"@type":"Question","name":"What if I need to reschedule?","acceptedAnswer":{"@type":"Answer","text":"You can reschedule or cancel from the link in your booking confirmation, or by calling us. It's free with more than 24 hours' notice; with less, a fee of up to the visit & diagnosis fee may apply."}},{"@type":"Question","name":"Do you bring spare parts?","acceptedAnswer":{"@type":"Answer","text":"Yes. We carry inner tubes in the common sizes, and any other part your bike needs we source and come back to fit. Parts are not included in the service price - the mechanic quotes them before fitting anything, and they're charged separately."}},{"@type":"Question","name":"How long does a service take?","acceptedAnswer":{"@type":"Answer","text":"A Tune-Up takes about an hour, a Standard Service about 1.5 hours, a Standard+ Service about 2.5 hours and an Ultimate Overhaul about 4 hours. You'll see the estimate when you book."}},{"@type":"Question","name":"What payment methods do you accept?","acceptedAnswer":{"@type":"Answer","text":"We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $35, depending on your suburb) is charged at booking; the remainder is charged on completion."}}]}
+  {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What areas do you service?","acceptedAnswer":{"@type":"Answer","text":"Same-day visits cover most of Sydney - the CBD, Inner West, Eastern Suburbs, North Shore and Manly. Further out, like Hornsby, the upper Northern Beaches, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are."}},{"@type":"Question","name":"What if I need to reschedule?","acceptedAnswer":{"@type":"Answer","text":"You can reschedule or cancel from the link in your booking confirmation, or by calling us. It's free with more than 24 hours' notice; with less, a fee of up to the visit & diagnosis fee may apply."}},{"@type":"Question","name":"Do you bring spare parts?","acceptedAnswer":{"@type":"Answer","text":"Yes. We carry inner tubes in the common sizes, and any other part your bike needs we source and come back to fit. Parts are not included in the service price - the mechanic quotes them before fitting anything, and they're charged separately."}},{"@type":"Question","name":"How long does a service take?","acceptedAnswer":{"@type":"Answer","text":"A Tune-Up takes about an hour, a Standard Service about 1.5 hours, a Standard+ Service about 2.5 hours and an Ultimate Overhaul about 4 hours. You'll see the estimate when you book."}},{"@type":"Question","name":"What payment methods do you accept?","acceptedAnswer":{"@type":"Answer","text":"We accept all major credit and debit cards, Apple Pay, and Google Pay. A call-out deposit (from $35, depending on your suburb) is charged at booking; the remainder is charged on completion."}}]}
   </script>
 
   <link rel="stylesheet" href="css/landing.css?v=7ada4eba32">
@@ -1150,34 +1150,32 @@
 
 <!-- ── COVERAGE ────────────────────────────────────────────────────────────────
      Where we go and what the trip costs, visible without opening anything
-     (conversion study, 2026-11-03, phase 2). The four rows are api/_coverage.js
-     read aloud - the three FEE_BANDS, PENINSULA_FAR_FEE and the 45-minute
-     perimeter (three bands from 5-nov-2026) - and tests/unit/landing-coverage.test.js fails if they
-     stop agreeing. The base suburb is left out on purpose: it is where Diego
-     starts his day. The button is the hero's fee check, which asks the server. -->
+     (conversion study, 2026-11-03, phase 2). The rows are api/_coverage.js
+     read aloud - the three FEE_BANDS and the 45-minute perimeter - and
+     tests/unit/landing-coverage.test.js fails if they stop agreeing. No row
+     names a suburb: example suburbs under the cheapest band told everyone where
+     the base is, and Diego does not want it known (7-dec-2026). The far
+     peninsula row went with the move to Bondi Junction. The button is the
+     hero's fee check, which asks the server. -->
 <section id="coverage" style="padding:clamp(36px,6vh,72px) 0;background:var(--white)">
   <div class="container coverage-grid">
     <div>
       <span class="section-badge">COVERAGE</span>
       <h2 class="section-h2" style="font-size:2rem">Areas We Cover</h2>
-      <p class="coverage-lead">Every visit starts from our Northern Beaches base. The visit &amp; diagnosis fee comes from the real driving time to your address, not from the suburb name.</p>
+      <p class="coverage-lead">The visit &amp; diagnosis fee comes from the real driving time to your address, not from the suburb name.</p>
       <button id="coverage-fee-btn" class="btn-primary" type="button">Check my diagnosis fee</button>
     </div>
     <ul class="coverage-list">
       <li>
-        <div><strong>Up to 20 minutes</strong><span>Manly, Balgowlah, Dee Why, Narrabeen and Frenchs Forest</span></div>
+        <div><strong>Up to 20 minutes</strong></div>
         <b data-fee="near">$35</b>
       </li>
       <li>
-        <div><strong>20 to 35 minutes</strong><span>Mona Vale, Terrey Hills, Neutral Bay, North Sydney, Chatswood and the CBD</span></div>
+        <div><strong>20 to 35 minutes</strong></div>
         <b data-fee="mid">$45</b>
       </li>
       <li>
-        <div><strong>The far peninsula</strong><span>Newport, Bayview, Church Point, Avalon and Palm Beach</span></div>
-        <b data-fee="peninsula">$45</b>
-      </li>
-      <li>
-        <div><strong>35 to 45 minutes</strong><span>Surry Hills, Glebe, Newtown, Balmain and Bondi Junction</span></div>
+        <div><strong>35 to 45 minutes</strong></div>
         <b data-fee="perimeter">$60</b>
       </li>
       <li>
@@ -1292,7 +1290,7 @@
           What areas do you service?
           <svg class="faq-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--gray)" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
-        <div class="faq-a">Same-day visits cover everything within about 45 minutes of our Northern Beaches base — Northern Beaches, North Shore, the CBD, Inner West and Eastern Suburbs. Further out, like Hornsby, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.</div>
+        <div class="faq-a">Same-day visits cover most of Sydney - the CBD, Inner West, Eastern Suburbs, North Shore and Manly. Further out, like Hornsby, the upper Northern Beaches, Western Sydney, the Sutherland Shire or the Blue Mountains, we still come, but by arrangement rather than same-day. Enter your address when you book and we'll tell you which one you are.</div>
       </div>
 
       <div class="faq-item">
@@ -1300,7 +1298,7 @@
           Why is the visit & diagnosis fee different for my suburb?
           <svg class="faq-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--gray)" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
-        <div class="faq-a">Because it pays for the trip, and what a trip really costs is time, not kilometres. From our Northern Beaches base the CBD and Avalon Beach are about the same distance away, but Avalon is one road up the peninsula while the CBD means the Spit Bridge and city traffic — so the CBD costs more. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.</div>
+        <div class="faq-a">Because it pays for the trip, and what a trip really costs is time, not kilometres. A bridge, a tunnel or city traffic can make a suburb that looks close the longer drive. We work the fee out from real driving time to your address, which is why it's exact rather than a flat rate.</div>
       </div>
 
       <div class="faq-item">
@@ -1776,13 +1774,13 @@
      their original document order (that order is load-bearing - they share
      this file's top-level scope the same way they shared the page's global
      scope before). docs/PENDIENTES.md 3.2. -->
-<script src="js/landing-inline.js?v=ce8c770e91"></script>
+<script src="js/landing-inline.js?v=dbd1822b60"></script>
 <!-- Same for this page's inline <script type="module"> blocks. -->
 <script type="module" src="js/landing-modules.js?v=72dbfef149"></script>
 <!-- js/app.js is the only entry point - see the note in index.html. Listing
      router.js, supabase.js, components.js or stripe.js here loads each of them
      a second time, under a URL the imports inside app.js never resolve to. -->
-<script src="js/app.js?v=0f0c54238b" type="module"></script>
+<script src="js/app.js?v=493bc99d6e" type="module"></script>
 <script src="js/live-prices.js?v=20261107a" defer></script>
 <script src="js/cta-tracking.js?v=20260728a" defer></script>
 <script src="js/utm-capture.js?v=20260728a"></script>

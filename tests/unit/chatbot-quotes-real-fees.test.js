@@ -26,7 +26,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import { formatFeeBands } from '../../api/chat.js';
-import { FEE_BANDS, PENINSULA_FAR_FEE, PERIMETER_MAX_MINUTES } from '../../api/_coverage.js';
+import { FEE_BANDS, VALID_FEES, PERIMETER_MAX_MINUTES } from '../../api/_coverage.js';
 
 const chatSrc = fs.readFileSync(new URL('../../api/chat.js', import.meta.url), 'utf8');
 
@@ -36,11 +36,10 @@ describe('the chatbot quotes fees the booking can actually charge', () => {
     for (const band of FEE_BANDS) {
       expect(block, `the assistant never mentions the $${band.fee} band`).toContain(`$${band.fee}`);
     }
-    expect(block, 'the peninsula cap is missing').toContain(`$${PENINSULA_FAR_FEE}`);
   });
 
   it('quotes no fee the booking would refuse', () => {
-    const allowed = new Set([...FEE_BANDS.map((b) => b.fee), PENINSULA_FAR_FEE].map(String));
+    const allowed = new Set(VALID_FEES.map(String));
     const quoted = [...formatFeeBands().matchAll(/\$(\d+)/g)].map((m) => m[1]);
     expect(quoted.length).toBeGreaterThan(0);
     for (const fee of quoted) {
@@ -57,15 +56,16 @@ describe('the chatbot quotes fees the booking can actually charge', () => {
 
   // This used to guard against a ghost: a middle band the code no longer
   // charged, which sent Chatswood the wrong number. On 5-nov-2026 Diego put a
-  // real one back ($45 from 20 to 35 minutes), so $45 now appears twice on
-  // purpose - once as a band, once as the far peninsula's flat fee.
-  it('states every band and the peninsula cap, each as what it is', () => {
+  // real one back ($45 from 20 to 35 minutes). The far peninsula's flat $45
+  // went on 7-dec-2026, when the base moved: every fee is a band now.
+  it('states every band as what it is, and nothing else', () => {
     const block = formatFeeBands();
     FEE_BANDS.forEach((band, i) => {
       const from = i === 0 ? 'Up to' : `${FEE_BANDS[i - 1].maxMinutes} to`;
       expect(block).toContain(`- ${from} ${band.maxMinutes} minutes away: $${band.fee}`);
     });
-    expect(block).toMatch(new RegExp(`Palm Beach[^\\n]*\\$${PENINSULA_FAR_FEE} flat`));
+    expect(block.split('\n')).toHaveLength(FEE_BANDS.length);
+    expect(block).not.toMatch(/flat|Palm Beach/);
   });
 
   // Derived, not retyped: no fee or perimeter written by hand in the prompt.

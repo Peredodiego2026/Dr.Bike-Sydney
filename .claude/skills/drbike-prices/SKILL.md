@@ -17,7 +17,7 @@ its list, then checks, then one PR merged right away.**
 | Number | Source of truth | Copies the sync rewrites | Copies a person fixes |
 |---|---|---|---|
 | Service price | `services.price` | cards in `index.html`/`landing.html`, landing JSON-LD offers, the 15 suburb pages (generator: cards, FAQ, priceRange) | prose: terms (3 langs), blog, emails, `business.html` fleet table, membership savings math, i18n strings |
-| Visit & diagnosis fee | `api/_coverage.js` (`FEE_BANDS`, `PENINSULA_FAR_FEE`, `NORTH_NEAR_FEE`) **and** `callout_zones.callout_fee` (fallback when routing is down) - both, same ladder | chatbot text (derives from `FEE_BANDS`) | "from $X" copy everywhere, `tests/unit/coverage-resolution.test.js` |
+| Visit & diagnosis fee | `api/_coverage.js` (`FEE_BANDS`) **and** `callout_zones.callout_fee` (fallback when routing is down) - both, same ladder | chatbot text (derives from `FEE_BANDS`) | "from $X" copy everywhere, `tests/unit/coverage-resolution.test.js` |
 | Membership "minor repair" ceiling | `MINOR_SERVICE_MAX_PRICE` in `api/auth.js` | - | "under $X" copy (3 surfaces x 3 langs) |
 
 Names the code depends on - never rename or delete without changing code too:
@@ -75,9 +75,9 @@ select count(*) from public.bookings where service_id = (select id from public.s
 ```
 Bookings keep `service_name`, so history still reads. After the delete: remove its cards and any `NAME_MAP` entry pointing at it.
 
-Visit fee: move `FEE_BANDS` / `PENINSULA_FAR_FEE` / `NORTH_NEAR_FEE` and the test in the PR, and `callout_zones` by SQL to the same ladder; zones above the top band mean "outside the perimeter". `callout_zones` has no Admin screen:
+Visit fee: move `FEE_BANDS` and the test in the PR, and `callout_zones` by SQL to the same ladder; zones above the top band mean "outside the perimeter". `callout_zones` has no Admin screen:
 ```sql
-update public.callout_zones set callout_fee = 40 where name = 'Northern Beaches' and callout_fee = 35;
+update public.callout_zones set callout_fee = 40 where name = 'Banda $35 (hasta 20 min)' and callout_fee = 35;
 -- verify
 select name, callout_fee from public.callout_zones order by callout_fee;
 ```

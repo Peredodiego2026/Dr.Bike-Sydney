@@ -601,12 +601,15 @@ function feeCheckScanningHtml() {
 </div>`;
 }
 
-function feeCheckResultHtml(zoneName, fee) {
+// The label used to be the callout_zones row name ("Northern Beaches"), which
+// told every customer where the base was. Diego, 7-dec-2026: the base is never
+// named. The fee is the only thing this card states.
+function feeCheckResultHtml(fee) {
   return `
 <div style="text-align:center">
-  <div style="font-size:12px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">${escapeHtml(zoneName)}</div>
+  <div style="font-size:12px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px">Visit &amp; diagnosis fee</div>
   <div class="fee-check-amount" style="font-size:44px;font-weight:900;color:var(--blue-text);line-height:1;font-variant-numeric:tabular-nums" data-target="${Number(fee)}">$0</div>
-  <p class="confirm-box__msg" style="margin-top:10px">Calculated from the distance to our base on the Northern Beaches - the same fee you'll see when you book.</p>
+  <p class="confirm-box__msg" style="margin-top:10px">Calculated from the driving time to your address - the same fee you'll see when you book.</p>
 </div>
 <div class="confirm-box__actions" style="flex-direction:column">
   <button type="button" class="confirm-box__btn confirm-box__btn--go fee-check-continue" style="width:100%">Continue to Booking →</button>
@@ -643,6 +646,173 @@ function feeCheckNotCoveredHtml(suburbText) {
   );
 }
 
+// ── Out-of-zone fee calculator ──────────────────────────────────────────────
+// Diego, 2026-12-06: past the 45-minute perimeter the customer used to get
+// "we quote that area case by case" and no number. Now they see $1.70 per km
+// of road from the base to their door, worked out in front of them.
+//
+// This file never computes the price. `estimatedFee`, `km`, `ratePerKm` and
+// `minFee` all come from the server (check-coverage / zone-price, see
+// api/_coverage.js estimateOutOfZoneFee), so the figure here and the one in
+// Diego's WhatsApp are the same number. It is shown, never charged: the
+// booking still ends on "Ask for my price" with no card.
+//
+// Exposed on window for js/landing-inline.js, whose desktop fee checker is a
+// classic script and cannot import this module.
+function ozCalcStyles() {
+  if (document.getElementById('oz-calc-styles')) return;
+  const s = document.createElement('style');
+  s.id = 'oz-calc-styles';
+  // Tokens only - scripts/color-check.mjs holds this file's hex budget. The
+  // card is dark on purpose in both themes: it is the one "instrument" on the
+  // page, and the glow only reads against navy.
+  s.textContent = `
+.oz-calc{perspective:900px;margin:4px 0 14px;text-align:left;
+  /* --cyan is darkened for white text on it, so on navy it is ~3.2:1. Text and
+     accents on this dark card use this lighter mix instead (~7.4:1). */
+  --oz-glow:color-mix(in srgb,var(--cyan) 55%,var(--white))}
+.oz-rise{animation:ozIn .7s cubic-bezier(.2,.8,.2,1) backwards}
+.oz-card{position:relative;border-radius:16px;padding:16px 16px 14px;color:var(--white);
+  background:radial-gradient(120% 90% at 0% 0%,color-mix(in srgb,var(--blue) 45%,var(--navy)) 0%,var(--navy) 62%);
+  border:1px solid color-mix(in srgb,var(--cyan) 45%,transparent);
+  box-shadow:0 18px 40px -14px color-mix(in srgb,var(--blue) 60%,transparent),inset 0 1px 0 color-mix(in srgb,var(--white) 12%,transparent);
+  transform:rotateX(var(--oz-rx,0deg)) rotateY(var(--oz-ry,0deg));transform-style:preserve-3d;transition:transform .2s ease-out}
+.oz-fx{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.oz-fx::before{content:'';position:absolute;inset:0;opacity:.55;
+  background-image:linear-gradient(color-mix(in srgb,var(--cyan) 12%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--cyan) 12%,transparent) 1px,transparent 1px);
+  background-size:22px 22px;-webkit-mask-image:linear-gradient(180deg,black,transparent 85%);mask-image:linear-gradient(180deg,black,transparent 85%)}
+.oz-fx::after{content:'';position:absolute;inset:-40% -70%;
+  background:linear-gradient(105deg,transparent 42%,color-mix(in srgb,var(--white) 10%,transparent) 50%,transparent 58%);
+  animation:ozSheen 5s ease-in-out 1.2s infinite}
+.oz-head{position:relative;display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--oz-glow)}
+.oz-dot{width:8px;height:8px;border-radius:50%;background:var(--oz-glow);animation:ozPulse 1.8s ease-out infinite}
+.oz-route{position:relative;margin:12px 0 4px;transform:translateZ(18px)}
+.oz-route svg{display:block;width:100%;height:46px;overflow:visible}
+.oz-route-bg{fill:none;stroke:color-mix(in srgb,var(--white) 18%,transparent);stroke-width:2;stroke-dasharray:3 5;vector-effect:non-scaling-stroke}
+.oz-route-line{fill:none;stroke:var(--oz-glow);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 0 4px var(--oz-glow));animation:ozDraw 1.2s .25s cubic-bezier(.6,0,.2,1) forwards}
+.oz-pins{display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:var(--gray-lt);margin-top:2px}
+.oz-formula{position:relative;display:flex;align-items:center;gap:8px;margin-top:10px;transform:translateZ(28px)}
+.oz-chip{flex:1;min-width:0;background:color-mix(in srgb,var(--white) 6%,transparent);border:1px solid color-mix(in srgb,var(--cyan) 28%,transparent);border-radius:10px;padding:8px 10px}
+.oz-num{display:block;font:700 18px/1.15 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:var(--white);white-space:nowrap}
+.oz-unit{display:block;font-size:11px;color:var(--gray-lt);margin-top:2px}
+.oz-op{font-size:18px;font-weight:700;color:var(--oz-glow)}
+.oz-total-wrap{position:relative;margin-top:14px;padding-top:12px;border-top:1px dashed color-mix(in srgb,var(--white) 18%,transparent);transform:translateZ(44px)}
+.oz-total-label{font-size:12px;font-weight:600;color:var(--gray-lt)}
+.oz-total{font-size:40px;font-weight:800;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--white);
+  text-shadow:0 0 18px color-mix(in srgb,var(--cyan) 55%,transparent)}
+.oz-min{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;color:var(--navy);background:var(--oz-glow)}
+.oz-foot{position:relative;margin-top:10px;font-size:12px;line-height:1.5;color:color-mix(in srgb,var(--white) 72%,transparent)}
+@keyframes ozIn{from{opacity:0;transform:rotateX(24deg) translateY(16px) scale(.96)}}
+@keyframes ozSheen{0%{transform:translateX(-55%)}55%,100%{transform:translateX(55%)}}
+@keyframes ozPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--cyan) 65%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
+@keyframes ozDraw{to{stroke-dashoffset:0}}
+@keyframes ozFloat{0%,100%{transform:rotateX(5deg) rotateY(-6deg)}50%{transform:rotateX(-3deg) rotateY(6deg)}}
+@media (hover:none){.oz-card{animation:ozFloat 7s ease-in-out infinite}}
+@media (prefers-reduced-motion:reduce){
+  .oz-rise,.oz-card,.oz-fx::after,.oz-dot,.oz-route-line{animation:none}
+  .oz-card{transition:none;transform:none}
+  .oz-route-line{stroke-dashoffset:0}
+}`;
+  document.head.appendChild(s);
+}
+
+// `info` is the coverage response. Returns '' when there is no estimate (an
+// address we could not place has no km), so callers fall back to the old copy.
+function ozCalcHtml(info) {
+  const fee = Number(info?.estimatedFee);
+  const km = Number(info?.km);
+  const rate = Number(info?.ratePerKm);
+  if (!(fee > 0) || !(km > 0) || !(rate > 0)) return '';
+  ozCalcStyles();
+  const floored = km * rate < fee - 0.005;
+  return `
+<div class="oz-calc" role="group" aria-label="Out-of-zone fee calculator">
+  <div class="oz-rise">
+    <div class="oz-card">
+      <div class="oz-fx" aria-hidden="true"></div>
+      <div class="oz-head"><span class="oz-dot" aria-hidden="true"></span><span>Out-of-zone fee calculator</span></div>
+      <div class="oz-route" aria-hidden="true">
+        <svg viewBox="0 0 280 46" preserveAspectRatio="none">
+          <path class="oz-route-bg" d="M8 36 C 80 4, 170 50, 272 12"></path>
+          <path class="oz-route-line" pathLength="100" d="M8 36 C 80 4, 170 50, 272 12"></path>
+          <circle cx="8" cy="36" r="4.5" style="fill:var(--white)"></circle>
+          <circle cx="272" cy="12" r="5.5" style="fill:var(--oz-glow)"></circle>
+        </svg>
+        <div class="oz-pins"><span>Our base</span><span>Your address</span></div>
+      </div>
+      <div class="oz-formula">
+        <div class="oz-chip"><span class="oz-num" data-oz-count="${km}" data-oz-dec="0">${km}</span><span class="oz-unit">km</span></div>
+        <span class="oz-op" aria-hidden="true">×</span>
+        <div class="oz-chip"><span class="oz-num">$${rate.toFixed(2)}</span><span class="oz-unit">per km</span></div>
+      </div>
+      <div class="oz-total-wrap">
+        <div class="oz-total-label">Estimated visit & diagnosis fee</div>
+        <div class="oz-total" data-oz-count="${fee}" data-oz-dec="2" data-oz-prefix="$">$${fee.toFixed(2)}</div>
+        ${floored ? `<span class="oz-min">Minimum out-of-zone fee</span>` : ''}
+      </div>
+      <div class="oz-foot">One way by road from our base. It is an estimate: the mechanic confirms the final price in the reply, and nothing is charged now.</div>
+    </div>
+  </div>
+</div>`;
+}
+
+// Count-up and pointer tilt. Safe to call on any root, any number of times.
+function ozCalcMount(root) {
+  const card = root?.querySelector?.('.oz-card');
+  if (!card || card.dataset.ozMounted) return;
+  card.dataset.ozMounted = '1';
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  card.querySelectorAll('[data-oz-count]').forEach((el) => {
+    const target = Number(el.dataset.ozCount) || 0;
+    const dec = Number(el.dataset.ozDec) || 0;
+    const prefix = el.dataset.ozPrefix || '';
+    const show = (v) => {
+      el.textContent = prefix + v.toFixed(dec);
+    };
+    if (still) return show(target);
+    const start = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / 1100);
+      show(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    show(0);
+    requestAnimationFrame(tick);
+  });
+  // Touch screens get the CSS float instead: there is no pointer to follow.
+  if (still || !window.matchMedia?.('(hover: hover)').matches) return;
+  card.addEventListener('pointermove', (e) => {
+    const r = card.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    card.style.setProperty('--oz-ry', `${(x * 12).toFixed(2)}deg`);
+    card.style.setProperty('--oz-rx', `${(-y * 9).toFixed(2)}deg`);
+  });
+  card.addEventListener('pointerleave', () => {
+    card.style.setProperty('--oz-rx', '0deg');
+    card.style.setProperty('--oz-ry', '0deg');
+  });
+}
+
+window.__drbikeOzCalc = { html: ozCalcHtml, mount: ozCalcMount };
+
+// Past the perimeter with a measured distance: the $1.70/km figure instead of
+// "case by case". With no km (the address could not be placed) there is no
+// figure to show, and the old screen is still the honest one.
+function feeCheckOutOfZoneHtml(info, suburbText) {
+  const calc = ozCalcHtml(info);
+  if (!calc) return feeCheckNotCoveredHtml(suburbText);
+  return `
+<h2 class="confirm-box__title">Outside our same-day zone - but we still come</h2>
+${calc}
+<p class="confirm-box__msg">Book as usual and the last step asks for a price instead of a card.</p>
+<div class="confirm-box__actions" style="flex-direction:column">
+  <button type="button" class="confirm-box__btn confirm-box__btn--go fee-check-continue" style="width:100%">${translateValue('Continue - book at no cost')}</button>
+  <button type="button" class="confirm-box__btn confirm-box__btn--cancel fee-check-again" style="width:100%;margin-top:8px">${translateValue('Try a different suburb')}</button>
+</div>`;
+}
+
 function feeCheckAnimateAmount(el) {
   const target = Number(el.dataset.target) || 0;
   const start = performance.now();
@@ -674,6 +844,7 @@ function openFeeCheckModal(suburb) {
     translateScreen(overlay);
     const amount = box.querySelector('.fee-check-amount');
     if (amount) feeCheckAnimateAmount(amount);
+    ozCalcMount(box);
     // Result/not-covered screens have no input to receive focus, which leaves
     // it outside the overlay's DOM subtree - Escape stops bubbling to our
     // keydown listener below. Focus the overlay itself as a fallback so Esc
@@ -697,8 +868,8 @@ function openFeeCheckModal(suburb) {
     // Minimum time on the scanning screen so it always reads as "checking",
     // never a flash - even though the real lookup is near-instant.
     await new Promise((res) => setTimeout(res, 1400));
-    if (data && data.covered) setStep(feeCheckResultHtml(data.zoneName, data.calloutFee));
-    else setStep(feeCheckNotCoveredHtml(suburb));
+    if (data && data.covered) setStep(feeCheckResultHtml(data.calloutFee));
+    else setStep(feeCheckOutOfZoneHtml(data, suburb));
   }
 
   overlay.addEventListener('click', (e) => {
@@ -1617,8 +1788,9 @@ async function renderBookService() {
           </div>
         </div>
         <div id="s3-coverage-msg" style="display:none;background:var(--amber-tint);border:1px solid var(--amber-edge);border-radius:12px;padding:16px;margin-bottom:16px">
-          <div style="font-size:14px;font-weight:700;color:var(--navy);margin-bottom:6px">We quote that area case by case</div>
-          <div style="font-size:13px;color:var(--color-text);line-height:1.5;margin-bottom:12px">It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally.</div>
+          <div id="s3-cov-title" style="font-size:14px;font-weight:700;color:var(--navy);margin-bottom:6px">We quote that area case by case</div>
+          <div id="s3-oz-calc"></div>
+          <div id="s3-cov-body" style="font-size:13px;color:var(--color-text);line-height:1.5;margin-bottom:12px">It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally.</div>
           <a id="s3-coverage-wa" href="https://wa.me/61433963250" target="_blank" rel="noopener" style="display:block;text-align:center;background:var(--wa);color:var(--white);padding:12px;border-radius:10px;font-size:13px;font-weight:700;text-decoration:none;min-height:44px;box-sizing:border-box">💬 Ask on WhatsApp</a>
         </div>
         <div style="font-size:13px;color:var(--gray);padding:0 4px;line-height:1.6">The visit & diagnosis fee (from $35, depending on your suburb) covers the mechanic's trip. Most areas in Sydney are covered.</div>
@@ -1663,6 +1835,9 @@ async function renderBookService() {
         when ? `${translateValue('Date:')} ${when}` : '',
         `${translateValue('Address:')} ${addr}`,
         trip ? `${translateValue('Distance from your base:')} ${trip}` : '',
+        Number(info?.estimatedFee) > 0
+          ? `${translateValue('Estimated fee shown:')} $${Number(info.estimatedFee).toFixed(2)}`
+          : '',
       ].filter(Boolean);
       // Diego, 2026-09-29, holding an enquiry from Concord: "quiero saber bien
       // por que me llego el mensaje". It opened with a question and listed a
@@ -1682,6 +1857,28 @@ async function renderBookService() {
         '\n\n' +
         translateValue('Sent from your website - this address is outside the same-day zone.');
       wa.href = 'https://wa.me/61433963250?text=' + encodeURIComponent(text);
+
+      // With a measured distance the panel shows the $1.70/km calculator and
+      // a short line; without one it keeps the "case by case" copy. Both
+      // directions are set every time: the same panel serves the next address.
+      const slot = screen.querySelector('#s3-oz-calc');
+      const title = screen.querySelector('#s3-cov-title');
+      const body = screen.querySelector('#s3-cov-body');
+      const calc = ozCalcHtml(info);
+      if (slot) slot.innerHTML = calc;
+      if (calc) {
+        title.textContent = translateValue('Outside our same-day zone - but we still come');
+        body.textContent = translateValue(
+          'Book as usual and the last step asks for a price instead of a card.'
+        );
+        translateScreen(slot);
+        ozCalcMount(slot);
+      } else {
+        title.textContent = translateValue('We quote that area case by case');
+        body.textContent = translateValue(
+          "It's outside our same-day zone, so there's no fixed price to show you - but we do still come. Book as usual and the last step asks for a price instead of a card: no charge, and the mechanic replies to you personally."
+        );
+      }
       box.style.display = 'block';
       // block:'nearest', not 'center': centring a panel near the bottom of a
       // short page makes iOS scroll the sideways axis as well.
@@ -2050,7 +2247,15 @@ async function renderServiceSummary() {
         <div style="display:flex;justify-content:space-between;align-items:center">
           <span style="font-size:13px;color:var(--color-text-secondary)">Service fee</span>
           <span style="font-size:15px;font-weight:700">$${serviceTotal.toFixed(2)}</span>
-        </div>
+        </div>${
+          Number(coverage.estimatedFee) > 0
+            ? `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+          <span style="font-size:13px;color:var(--color-text-secondary)">Estimated visit & diagnosis fee</span>
+          <span style="font-size:15px;font-weight:700;color:var(--blue)">$${Number(coverage.estimatedFee).toFixed(2)}</span>
+        </div>`
+            : ''
+        }
         <div style="font-size:11.5px;color:var(--color-text-secondary);opacity:0.8;margin-top:5px;line-height:1.5">We'll confirm the visit &amp; diagnosis fee for your address when we reply.</div>
       </div>`
           : `

@@ -22,7 +22,7 @@
 // asserting the twin exemption on the coverage gate, which WAS remembered.
 // Grepping for `!holdOnly` would have passed on the broken code the whole
 // time, because the flag was read; it was this other gate that refused first.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
 process.env.SUPABASE_URL = 'https://example.supabase.co';
@@ -66,10 +66,12 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }));
 
-// Terrey Hills resolves without a network call at all (api/_coverage.js keeps
-// the two hand-drawn zones as postcode/suburb matches precisely so an outage
-// cannot turn a booking away), but resolveAddressCoverage still ASKS the
-// router in parallel. Stubbed so the suite never touches OSRM or Nominatim.
+// resolveAddressCoverage asks the router. Stubbed so the suite never touches
+// OSRM or Nominatim: with routing down the address resolves as 'unknown',
+// which a hold is allowed through. The stub used to be undone at the bottom of
+// this file - which runs at collection, before any test - so these tests were
+// really routing Terrey Hills, and failed the day the base moved to Bondi
+// Junction and it became 47 minutes away (7-dec-2026). Now undone afterAll.
 const realFetch = globalThis.fetch;
 globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
 
@@ -144,4 +146,6 @@ describe('and the hold is the ONLY thing that gets in without paying', () => {
   });
 });
 
-globalThis.fetch = realFetch;
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});

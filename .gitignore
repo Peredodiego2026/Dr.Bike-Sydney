@@ -58,6 +58,10 @@ logs/
 # capturas de scripts/look.mjs - locales, no se versionan
 .look/
 
+# Registros de gastos y boletas - datos financieros, NO van al repo publico
+Gastos-Dr-Bike-*.xlsx
+boletas/
+
 # La lista mayorista de LEBYCLE y todo lo que se derive de ella. Lo que Diego
 # paga por cada pieza es suyo y de nadie mas, y un repo es para siempre: un
 # archivo que entra hoy queda en el historial aunque se borre manana.

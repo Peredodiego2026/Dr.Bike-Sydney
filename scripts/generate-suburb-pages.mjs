@@ -45,7 +45,10 @@ const SUBURBS = [
   { slug: 'cbd', name: 'Sydney CBD', areas: 'Sydney CBD, Pyrmont, Ultimo, Chippendale, Surry Hills' },
   { slug: 'inner-west', name: 'Inner West', areas: 'Newtown, Leichhardt, Petersham, Glebe' },
   { slug: 'north-shore', name: 'North Shore', areas: 'Chatswood, Lane Cove, Willoughby, Mosman, Cremorne' },
-  { slug: 'northern-beaches', name: 'Northern Beaches', areas: 'Narrabeen, Mona Vale, Avalon, Newport, Collaroy' },
+  // Narrabeen, Mona Vale, Avalon and Newport left on 7-dec-2026, when the base
+  // moved to Bondi Junction: 49 to 67 real minutes, outside the perimeter, so
+  // "same-day" under their names was not true. These five are 35 to 45.
+  { slug: 'northern-beaches', name: 'Northern Beaches', areas: 'Manly, Freshwater, Brookvale, Dee Why, Collaroy' },
 ];
 
 // Neighbouring areas, by Sydney geography. Used for internal links: every

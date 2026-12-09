@@ -1500,12 +1500,12 @@ function feeCheckScanningHtml() {
   );
 }
 
-function feeCheckResultHtml(zoneName, fee) {
+function feeCheckResultHtml(fee) {
   return feeCheckCardHtml(
     '<div style="text-align:center">'
-    + '<div style="font-size:13px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">' + esc(zoneName) + '</div>'
+    + '<div style="font-size:13px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">Visit &amp; diagnosis fee</div>'
     + '<div class="fee-check-amount" style="font-size:48px;font-weight:900;color:var(--blue-text);line-height:1;font-variant-numeric:tabular-nums" data-target="' + Number(fee) + '">$0</div>'
-    + '<div style="font-size:13px;color:var(--gray);margin-top:12px;max-width:280px;margin-left:auto;margin-right:auto">Calculated from the distance to our base on the Northern Beaches - the same fee you\'ll see when you book.</div>'
+    + '<div style="font-size:13px;color:var(--gray);margin-top:12px;max-width:280px;margin-left:auto;margin-right:auto">Calculated from the driving time to your address - the same fee you\'ll see when you book.</div>'
     + '<button class="fee-check-continue" type="button" style="width:100%;margin-top:22px;padding:13px;background:var(--blue);color:var(--white);border:none;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">Continue to Booking &rarr;</button>'
     + '<button class="fee-check-again" type="button" style="width:100%;margin-top:6px;padding:10px;background:transparent;color:var(--gray);border:none;font-size:13px;cursor:pointer;font-family:inherit">Check another suburb</button>'
     + '</div>'
@@ -1529,6 +1529,23 @@ function feeCheckNotCoveredHtml(suburbText) {
     + '<button class="fee-check-continue" type="button" style="width:100%;padding:13px;background:var(--blue);color:var(--white);border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">Continue - book at no cost</button>'
     + '<button class="fee-check-again" type="button" style="width:100%;padding:12px;background:var(--surface);color:var(--navy);border:1px solid var(--border);border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">Try a different suburb</button>'
     + '</div>'
+  );
+}
+
+// Past the perimeter with a measured distance: the $1.70/km calculator. It is
+// built by js/app.js (window.__drbikeOzCalc) - that module is loaded on this
+// page for the booking wizard and is long ready by the time anyone clicks -
+// so the desktop and the phone draw the same card from the same server
+// figure. No km, or the module not there: the "case by case" screen as before.
+function feeCheckOutOfZoneHtml(data, suburbText) {
+  const calc = window.__drbikeOzCalc ? window.__drbikeOzCalc.html(data) : '';
+  if (!calc) return feeCheckNotCoveredHtml(suburbText);
+  return feeCheckCardHtml(
+    '<div style="font-size:17px;font-weight:800;color:var(--navy);margin:0 24px 12px 0;line-height:1.3">Outside our same-day zone - but we still come</div>'
+    + calc
+    + '<div style="font-size:13px;color:var(--gray);line-height:1.55;margin-bottom:16px">Book as usual and the last step asks for a price instead of a card.</div>'
+    + '<button class="fee-check-continue" type="button" style="width:100%;padding:13px;background:var(--blue);color:var(--white);border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">Continue - book at no cost</button>'
+    + '<button class="fee-check-again" type="button" style="width:100%;padding:12px;background:var(--surface);color:var(--navy);border:1px solid var(--border);border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">Try a different suburb</button>'
   );
 }
 
@@ -1560,6 +1577,7 @@ function openFeeCheckModal() {
     if (window.__drbikeI18n) window.__drbikeI18n.translateScreen(modal);
     const amount = modal.querySelector('.fee-check-amount');
     if (amount) feeCheckAnimateAmount(amount);
+    if (window.__drbikeOzCalc) window.__drbikeOzCalc.mount(modal);
     // Result/not-covered screens have no input to receive focus, which leaves
     // it outside the modal's DOM subtree - Escape stops bubbling to our
     // keydown listener below. Focus the modal itself as a fallback so Esc
@@ -1583,8 +1601,8 @@ function openFeeCheckModal() {
     // Minimum time on the scanning screen so it always reads as "checking",
     // never a flash - even though the real lookup is near-instant.
     await new Promise((res) => setTimeout(res, 1400));
-    if (data && data.covered) setStep(feeCheckResultHtml(data.zoneName, data.calloutFee));
-    else setStep(feeCheckNotCoveredHtml(suburb));
+    if (data && data.covered) setStep(feeCheckResultHtml(data.calloutFee));
+    else setStep(feeCheckOutOfZoneHtml(data, suburb));
   }
 
   modal.addEventListener('click', function(e) {
