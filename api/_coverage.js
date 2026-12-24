@@ -118,6 +118,10 @@ export const VALID_FEES = [...new Set(FEE_BANDS.map((b) => b.fee))].sort((a, b) 
 //   the same `km` the router already returns for the message to Diego.
 // - Never below the top band. A 46-minute address only 30 km out would
 //   otherwise come to $51, cheaper than the $60 a 40-minute one pays.
+// - Whole dollars, no cents (Diego, 2026-12-24): up to .50 rounds down, above
+//   it rounds up. 36 km is $61.20 -> $61, 41 km is $69.70 -> $70, and 45 km
+//   is $76.50 -> $76. Worked in integer cents so 1.7's float error can't tip
+//   an exact .50 the wrong way.
 export const OUT_OF_ZONE_RATE_PER_KM = 1.7;
 export const OUT_OF_ZONE_MIN_FEE = FEE_BANDS[FEE_BANDS.length - 1].fee;
 
@@ -125,8 +129,9 @@ export function estimateOutOfZoneFee(km) {
   // Number(null) is 0, so null/'' fall out at the `<= 0` with no special case.
   const d = Number(km);
   if (!Number.isFinite(d) || d <= 0) return null;
-  const raw = Math.round(d * OUT_OF_ZONE_RATE_PER_KM * 100) / 100;
-  return Math.max(raw, OUT_OF_ZONE_MIN_FEE);
+  const cents = Math.round(d * OUT_OF_ZONE_RATE_PER_KM * 100);
+  const dollars = Math.floor(cents / 100) + (cents % 100 > 50 ? 1 : 0);
+  return Math.max(dollars, OUT_OF_ZONE_MIN_FEE);
 }
 
 // There used to be a second hand-drawn zone here: Terrey Hills, Duffys Forest,

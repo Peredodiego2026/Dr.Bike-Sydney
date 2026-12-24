@@ -15,6 +15,17 @@ describe('formatServicesPrompt', () => {
     expect(out).toContain('- Tune-Up: $109 (45-60 min)');
   });
 
+  it('marks e-bike prices as a floor, like the site does', () => {
+    const out = formatServicesPrompt([
+      { name: 'E-bike service', price: 169, category: 'E-bikes' },
+      { name: 'Inner Tube Replacement - E-bike', price: 35, category: 'E-bikes' },
+      { name: 'Gear Adjustment - Electronic', price: 32, category: 'Gears' },
+    ]);
+    expect(out).toContain('- E-bike service: from $169');
+    expect(out).toContain('- Inner Tube Replacement - E-bike: from $35');
+    expect(out).toContain('- Gear Adjustment - Electronic: $32');
+  });
+
   it('shows a single duration when min and max are equal', () => {
     const out = formatServicesPrompt([
       { name: 'Chain Install', price: 69, category: 'Drivetrain', duration_min: 20, duration_max: 20 },

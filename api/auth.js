@@ -892,7 +892,7 @@ export async function handleRequestQuote(req, res) {
     waFields.join('\n') +
     '\n\n' +
     `Su sistema me marco: ${trip} desde su zona` +
-    (estimate ? `\nTarifa estimada que me mostro: $${estimate.toFixed(2)}` : '');
+    (estimate ? `\nTarifa estimada que me mostro: $${estimate}` : '');
 
   // Backstop: if they never tap send, Diego still finds out. Best-effort -
   // a notification that fails must not lose the enquiry, which is already

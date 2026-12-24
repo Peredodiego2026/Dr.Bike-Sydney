@@ -305,7 +305,9 @@
 // landing.html), en los dos diccionarios.
 // v177: drbikesydney.com.au/reviews - la pagina de resenas propia (form,
 // fotos, errores del servidor) y "Read all reviews", en los dos diccionarios.
-const CACHE_STATIC = 'drbike-static-v179';
+// v180: e-bike prices print "From $169" / "From $35" (en los dos diccionarios
+// y en js/components.js), y el estimado fuera de zona va sin centavos.
+const CACHE_STATIC = 'drbike-static-v180';
 const CACHE_PAGES  = 'drbike-pages-v78';
 
 // Only URLs the pages actually request. The CSS and JS used to be listed here
