@@ -23,9 +23,17 @@ describe('estimateOutOfZoneFee - $1.70 per km, one way', () => {
     expect(OUT_OF_ZONE_RATE_PER_KM).toBe(1.7);
   });
 
-  it('multiplies road km by the rate, to the cent', () => {
-    expect(estimateOutOfZoneFee(62)).toBe(105.4);
+  it('multiplies road km by the rate, in whole dollars', () => {
+    expect(estimateOutOfZoneFee(62)).toBe(105); // $105.40
     expect(estimateOutOfZoneFee(110)).toBe(187);
+  });
+
+  it('rounds .50 and under down, anything above up (Diego, 2026-12-24)', () => {
+    expect(estimateOutOfZoneFee(36)).toBe(61); // $61.20
+    expect(estimateOutOfZoneFee(93)).toBe(158); // $158.10
+    expect(estimateOutOfZoneFee(45)).toBe(76); // $76.50 - exactly half goes down
+    expect(estimateOutOfZoneFee(41)).toBe(70); // $69.70
+    expect(estimateOutOfZoneFee(38)).toBe(65); // $64.60
   });
 
   it('never comes in under the top in-perimeter band', () => {
@@ -40,7 +48,7 @@ describe('estimateOutOfZoneFee - $1.70 per km, one way', () => {
   });
 
   it('is never a fee a card payment can be accepted at', () => {
-    // A $105.40 payment arriving at create-booking must be refused: the
+    // A $105 payment arriving at create-booking must be refused: the
     // estimate is shown, never charged.
     expect(VALID_FEES).not.toContain(estimateOutOfZoneFee(62));
   });
@@ -70,6 +78,13 @@ describe('the browser only draws it', () => {
     const fn = app.match(/function ozCalcHtml\(info\) \{[\s\S]*?\n\}\n/)?.[0] || '';
     expect(fn).toContain('info?.estimatedFee');
     expect(fn).not.toMatch(/km \* rate(?! <)/);
+  });
+
+  it('shows the server figure with no cents', () => {
+    const fn = app.match(/function ozCalcHtml\(info\) \{[\s\S]*?\n\}\n/)?.[0] || '';
+    expect(fn).toContain('data-oz-dec="0"');
+    expect(fn).not.toContain('fee.toFixed(2)');
+    expect(app).not.toMatch(/estimatedFee\)\.toFixed\(2\)/);
   });
 
   it('the desktop checker uses the same card', () => {

@@ -501,6 +501,8 @@ export default {
   'From $12': '起价 $12',
   'From $55': '起价 $55',
   'From $90': '起价 $90',
+  'From $169': '起价 $169',
+  'From $35': '起价 $35',
   From: '起价',
   'E-Bike Service': '电动车服务',
   'Bike Assembly': '自行车组装',

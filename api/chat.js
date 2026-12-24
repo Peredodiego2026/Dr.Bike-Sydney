@@ -289,7 +289,9 @@ export function formatServicesPrompt(services) {
           : s.duration_min === s.duration_max
             ? ` (${s.duration_min} min)`
             : ` (${s.duration_min}-${s.duration_max} min)`;
-        return `- ${s.name}: $${s.price}${dur}`;
+        // E-bike prices are floors, and the site prints them as "From $X".
+        const from = /e-bike/i.test(s.name) ? 'from ' : '';
+        return `- ${s.name}: ${from}$${s.price}${dur}`;
       });
       return `${cat.toUpperCase()}:\n${lines.join('\n')}`;
     })

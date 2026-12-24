@@ -725,7 +725,10 @@ function ozCalcHtml(info) {
   const rate = Number(info?.ratePerKm);
   if (!(fee > 0) || !(km > 0) || !(rate > 0)) return '';
   ozCalcStyles();
-  const floored = km * rate < fee - 0.005;
+  // The fee is rounded to whole dollars on the server, so comparing km x rate
+  // with it here would need the rounding rule repeated. The server's own
+  // minimum says it directly.
+  const floored = fee <= Number(info?.minFee);
   return `
 <div class="oz-calc" role="group" aria-label="Out-of-zone fee calculator">
   <div class="oz-rise">
@@ -748,7 +751,7 @@ function ozCalcHtml(info) {
       </div>
       <div class="oz-total-wrap">
         <div class="oz-total-label">Estimated visit & diagnosis fee</div>
-        <div class="oz-total" data-oz-count="${fee}" data-oz-dec="2" data-oz-prefix="$">$${fee.toFixed(2)}</div>
+        <div class="oz-total" data-oz-count="${fee}" data-oz-dec="0" data-oz-prefix="$">$${fee}</div>
         ${floored ? `<span class="oz-min">Minimum out-of-zone fee</span>` : ''}
       </div>
       <div class="oz-foot">One way by road from our base. It is an estimate: the mechanic confirms the final price in the reply, and nothing is charged now.</div>
@@ -1836,7 +1839,7 @@ async function renderBookService() {
         `${translateValue('Address:')} ${addr}`,
         trip ? `${translateValue('Distance from your base:')} ${trip}` : '',
         Number(info?.estimatedFee) > 0
-          ? `${translateValue('Estimated fee shown:')} $${Number(info.estimatedFee).toFixed(2)}`
+          ? `${translateValue('Estimated fee shown:')} $${Number(info.estimatedFee)}`
           : '',
       ].filter(Boolean);
       // Diego, 2026-09-29, holding an enquiry from Concord: "quiero saber bien
@@ -2252,7 +2255,7 @@ async function renderServiceSummary() {
             ? `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
           <span style="font-size:13px;color:var(--color-text-secondary)">Estimated visit & diagnosis fee</span>
-          <span style="font-size:15px;font-weight:700;color:var(--blue)">$${Number(coverage.estimatedFee).toFixed(2)}</span>
+          <span style="font-size:15px;font-weight:700;color:var(--blue)">$${Number(coverage.estimatedFee)}</span>
         </div>`
             : ''
         }

@@ -550,6 +550,8 @@ export default {
   'From $12': 'Desde $12',
   'From $55': 'Desde $55',
   'From $90': 'Desde $90',
+  'From $169': 'Desde $169',
+  'From $35': 'Desde $35',
   From: 'Desde',
   'E-Bike Service': 'Servicio de E-Bike',
   'Bike Assembly': 'Ensamblaje de Bici',
